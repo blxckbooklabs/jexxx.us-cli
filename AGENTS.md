@@ -81,7 +81,7 @@ Owned by the JEXXXUS platform / tooling team.
   `embed_url`/stream URLs, Supabase, or internal Obsidian TV docs. Env: `TV_CONTENT_PATH`,
   `TV_PUBLIC_BASE_URL`.
 - BLXCKCHAT `lib/bible.ts` `findBook()` normalizes numbered book names (`1 Samuel` ↔ vault folder `09-1Samuel`).
-- **BLXCKCHAT `bible_query` super-canon (dynamic):** live SoT is `https://bible.jexxx.us/data/index.json` + `/data/books/*.json` (~131 books). Fallbacks: `api.jexxx.us/api/v1/bible/*`, then bible-api.com (Protestant PD). Actions: `query` (Book Chapter:Verse incl. Gnostic/Ethiopic), `catalog`/`books`/`canons`/`search`, `chapters`, `manna` (RSS), `aeo` (llms.txt/feed/sitemap). Env: `BIBLE_JEXXXUS_ORIGIN`, `JEXXXUS_API_URL`.
+- **BLXCKCHAT `bible_query` super-canon (dynamic):** live SoT is `https://bible.jexxx.us/data/index.json` + `/data/books/*.json` (~131 books). Fallbacks: `api.jexxx.us/api/v1/bible/*`, then bible-api.com (Protestant PD). Actions: `query` (Book Chapter:Verse incl. Gnostic/Ethiopic; abbrs Jn/Gen/1Cor…), `chapter` (full chapter text), `catalog`/`books`/`canons`/`search`, `chapters`, `manna` (RSS), `aeo` (llms.txt/feed/sitemap). Shell: `jexxxus bible query|verse|chapter|chapters|catalog|canons|manna|aeo`. Env: `BIBLE_JEXXXUS_ORIGIN`, `JEXXXUS_API_URL`.
 - **BLXCKCHAT web parity (`blxckchat.jexxx.us`, July 2026):** `/api/agent` (Node runtime) loads this
   package's built `dist/` via `lib/kingdom-agent/cli-loader.ts`, injects `setAccountSessionResolver()`
   with Clerk cookie → Supabase RLS (`resolveWebAccountSession`), and runs the same `buildToolRegistry`
