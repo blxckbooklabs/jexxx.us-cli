@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { resolveTvRepoPath } from "./path-resolver.js";
+import { getJexxxusApiBaseUrl } from "./account-data/jexxxus-api-client.js";
 import {
   assertAllowedTvPublicBaseUrl,
   readPublicJsonCatalog,
@@ -8,10 +9,10 @@ import {
 } from "./tv-security.js";
 
 /**
- * Read-only access to **public** JEXXXUS | TV videos — the same catalog on
- * tv.jexxx.us. Never reads internal Obsidian TV docs, Supabase credentials,
- * or raw stream/embed URLs. Operators with a local clone use videos.json;
- * remote users use public llms-full.txt / feed.xml.
+ * Read-only access to **public** JEXXXUS | TV videos — synced live with
+ * JEXXXUS | API (`GET /api/v1/tv/videos` backed by Supabase `api.videos`)
+ * with automatic fallback to tv.jexxx.us live edge `llms-full.txt` / RSS.
+ * Never reads internal Obsidian TV docs or raw stream/embed URLs.
  */
 
 export const TV_DEFAULT_BASE_URL = "https://tv.jexxx.us";
@@ -45,24 +46,30 @@ export interface TvVideoMeta {
   categories: string[];
   tags: string[];
   thumbnail?: string;
-  source: "local" | "llms-full" | "llms" | "rss";
+  source: "api" | "local" | "llms-full" | "llms" | "rss";
   /**
-   * Ranking signals for the DevotionRank shuffle (see tv-algorithm.ts).
-   * Only present when parsed from the local videos.json catalog — remote
-   * llms-full/RSS sources don't carry them, so ranking degrades gracefully
-   * to recency + randomness for those (still much better than static
-   * catalog-order slicing, just without the engagement weighting).
+   * Live ranking signals for the DevotionRank v2 shuffle (see tv-algorithm.ts).
+   * Populated from live `GET /api/v1/tv/videos` (Supabase `api.videos`) so
+   * BLXCKCHAT, BLXCKCHAT Mini, and JEXXXUS | CLI stay algorithmically in-sync.
    */
   id?: string;
   views?: number;
   interactions?: TvVideoInteractions;
+  rankingScore?: number;
+  trendingScore?: number;
 }
 
 export interface TvVideo extends TvVideoMeta {
   body: string;
 }
 
-export type TvContentSource = "tv-repo" | "tv-llms-full" | "public-llms-full" | "public-llms" | "public-rss";
+export type TvContentSource =
+  | "live-api"
+  | "tv-repo"
+  | "tv-llms-full"
+  | "public-llms-full"
+  | "public-llms"
+  | "public-rss";
 
 export interface TvContentSourceInfo {
   source: TvContentSource;
@@ -87,17 +94,12 @@ interface RawVideoRow {
 }
 
 let remoteCache: { fetchedAt: number; videos: TvVideo[] } | null = null;
-const REMOTE_CACHE_MS = 5 * 60 * 1000;
+const REMOTE_CACHE_MS = 2 * 60 * 1000;
 
 function getRepoRootPath(): string | null {
-  const resolved = resolveTvRepoPath();
-  if (!resolved) {
-    // Log helpful message for users without local TV repo
-    console.debug(
-      "[TV] Local TV repo not configured. Set JEXXXUS_TV_REPO_PATH env var for local catalog, or use remote endpoints."
-    );
-  }
-  return resolved;
+  const explicit = process.env.TV_CONTENT_PATH?.trim();
+  if (explicit && fs.existsSync(explicit)) return explicit;
+  return resolveTvRepoPath();
 }
 
 export function getTvPublicBaseUrl(): string {
@@ -434,6 +436,81 @@ async function fetchRemoteText(url: string): Promise<string> {
   return response.text();
 }
 
+async function fetchLiveApiVideos(baseUrl: string): Promise<TvVideo[] | null> {
+  const apiBase = getJexxxusApiBaseUrl();
+  if (!apiBase) return null;
+
+  const url = `${apiBase.replace(/\/$/, "")}/api/v1/tv/videos?limit=2000`;
+  const response = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) return null;
+
+  const payload = (await response.json()) as {
+    videos?: Array<{
+      id?: string;
+      slug?: string;
+      title?: string;
+      description?: string;
+      url?: string;
+      channel?: string;
+      duration?: string;
+      thumbnail?: string;
+      categories?: string[];
+      tags?: string[];
+      uploadDate?: string;
+      views?: number;
+      interactions?: { likes?: number; saves?: number; shares?: number };
+      rankingScore?: number;
+      trendingScore?: number;
+    }>;
+  };
+
+  if (!Array.isArray(payload.videos) || payload.videos.length === 0) return null;
+
+  const videos: TvVideo[] = [];
+  for (const row of payload.videos) {
+    const slug = row.slug ? slugifyTv(row.slug) : row.id ? slugifyTv(row.id) : "";
+    const title = row.title?.trim();
+    if (!slug || !title) continue;
+    const description = row.description?.trim() || title;
+    const meta: TvVideoMeta = {
+      slug,
+      title,
+      description,
+      url: row.url?.trim() || videoUrl(slug, baseUrl),
+      categories: Array.isArray(row.categories) ? row.categories.filter(Boolean) : [],
+      tags: Array.isArray(row.tags) ? row.tags.filter(Boolean) : [],
+      source: "api",
+    };
+    if (row.id) meta.id = row.id;
+    if (row.channel) meta.channel = row.channel;
+    if (row.duration) meta.duration = row.duration;
+    if (row.thumbnail) meta.thumbnail = row.thumbnail;
+    if (row.uploadDate) meta.uploadDate = row.uploadDate;
+    if (typeof row.views === "number" && Number.isFinite(row.views)) {
+      meta.views = row.views;
+    }
+    if (row.interactions) {
+      meta.interactions = {
+        likes: row.interactions.likes ?? 0,
+        saves: row.interactions.saves ?? 0,
+        shares: row.interactions.shares ?? 0,
+      };
+    }
+    if (typeof row.rankingScore === "number" && Number.isFinite(row.rankingScore)) {
+      meta.rankingScore = row.rankingScore;
+    }
+    if (typeof row.trendingScore === "number" && Number.isFinite(row.trendingScore)) {
+      meta.trendingScore = row.trendingScore;
+    }
+    videos.push({ ...meta, body: description });
+  }
+
+  return videos.length > 0 ? videos : null;
+}
+
 async function fetchPublicRemoteVideos(force = false): Promise<TvVideo[]> {
   const now = Date.now();
   if (!force && remoteCache && now - remoteCache.fetchedAt < REMOTE_CACHE_MS) {
@@ -443,6 +520,18 @@ async function fetchPublicRemoteVideos(force = false): Promise<TvVideo[]> {
   const baseUrl = getTvPublicBaseUrl();
   const endpoints = getTvPublicEndpoints(baseUrl);
 
+  // 1. Live JEXXXUS | API (full Supabase api.videos + live views/engagement/DevotionRank v2)
+  try {
+    const apiVideos = await fetchLiveApiVideos(baseUrl);
+    if (apiVideos && apiVideos.length > 0) {
+      remoteCache = { fetchedAt: now, videos: apiVideos };
+      return apiVideos;
+    }
+  } catch {
+    // fall through to tv.jexxx.us live edge endpoints
+  }
+
+  // 2. Live edge llms-full.txt on tv.jexxx.us
   try {
     const full = await fetchRemoteText(endpoints.llmsFull);
     const parsed = parseTvLlmsFullText(full, baseUrl, "llms-full");
@@ -454,6 +543,7 @@ async function fetchPublicRemoteVideos(force = false): Promise<TvVideo[]> {
     // fall through
   }
 
+  // 3. Live edge llms.txt on tv.jexxx.us
   try {
     const llms = await fetchRemoteText(endpoints.llms);
     const parsed = parseTvLlmsText(llms, baseUrl);
@@ -465,6 +555,7 @@ async function fetchPublicRemoteVideos(force = false): Promise<TvVideo[]> {
     // fall through
   }
 
+  // 4. RSS feed fallback
   const xml = await fetchRemoteText(endpoints.feed);
   const parsed = parseTvRssFeed(xml, baseUrl);
   remoteCache = { fetchedAt: now, videos: parsed };
@@ -472,16 +563,25 @@ async function fetchPublicRemoteVideos(force = false): Promise<TvVideo[]> {
 }
 
 export function getTvContentSourceInfo(): TvContentSourceInfo {
-  if (resolveLocalVideosJsonPath()) {
-    return {
-      source: "tv-repo",
-      detail: `${resolveLocalVideosJsonPath()} (official tv.jexxx.us prebuild catalog)`,
-    };
+  if (process.env.TV_CONTENT_PATH?.trim()) {
+    if (resolveLocalVideosJsonPath()) {
+      return {
+        source: "tv-repo",
+        detail: `${resolveLocalVideosJsonPath()} (explicit TV_CONTENT_PATH override)`,
+      };
+    }
+    if (resolveLocalLlmsFullPath()) {
+      return {
+        source: "tv-llms-full",
+        detail: `${resolveLocalLlmsFullPath()} (explicit TV_CONTENT_PATH override)`,
+      };
+    }
   }
-  if (resolveLocalLlmsFullPath()) {
+  const apiBase = getJexxxusApiBaseUrl();
+  if (apiBase) {
     return {
-      source: "tv-llms-full",
-      detail: `${resolveLocalLlmsFullPath()} (public llms-full.txt mirror)`,
+      source: "live-api",
+      detail: `${apiBase.replace(/\/$/, "")}/api/v1/tv/videos (live Supabase api.videos catalog)`,
     };
   }
   return {
@@ -491,13 +591,30 @@ export function getTvContentSourceInfo(): TvContentSourceInfo {
 }
 
 async function loadAllVideos(): Promise<TvVideo[]> {
+  // Explicit local override (unit tests or offline operator override)
+  if (process.env.TV_CONTENT_PATH?.trim()) {
+    const local = loadLocalVideosJson();
+    if (local && local.length > 0) return local;
+
+    const localLlms = loadLocalLlmsFull();
+    if (localLlms && localLlms.length > 0) return localLlms;
+  }
+
+  // Live-first: always sync against live JEXXXUS | API → tv.jexxx.us edge
+  try {
+    const remote = await fetchPublicRemoteVideos();
+    if (remote.length > 0) return remote;
+  } catch {
+    // offline fallback to local repo clone if available
+  }
+
   const local = loadLocalVideosJson();
   if (local && local.length > 0) return local;
 
   const localLlms = loadLocalLlmsFull();
   if (localLlms && localLlms.length > 0) return localLlms;
 
-  return fetchPublicRemoteVideos();
+  return [];
 }
 
 /** Load all public TV videos (local catalog when available, else public llms/RSS). */
