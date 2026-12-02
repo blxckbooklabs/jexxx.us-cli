@@ -62,11 +62,14 @@ export interface DyeActionCallbacks {
     toolName: string,
     args: Record<string, unknown>,
   ) => Promise<boolean>;
+  onUpdateAndRestart?: () => void;
 }
 
 export interface ToastState {
   message: string;
   variant: "info" | "error";
+  onClick?: () => void;
+  durationMs?: number;
 }
 
 export interface ConfirmDialogState {

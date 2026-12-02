@@ -323,8 +323,17 @@ export class MessageStore {
     this.notify();
   }
 
-  showToast(msg: string, variant: "info" | "error" = "info"): void {
-    this.toast = { message: msg, variant };
+  showToast(
+    msg: string,
+    variant: "info" | "error" = "info",
+    options?: { onClick?: () => void; durationMs?: number },
+  ): void {
+    this.toast = {
+      message: msg,
+      variant,
+      ...(options?.onClick ? { onClick: options.onClick } : {}),
+      ...(options?.durationMs ? { durationMs: options.durationMs } : {}),
+    };
     this.notify();
   }
 

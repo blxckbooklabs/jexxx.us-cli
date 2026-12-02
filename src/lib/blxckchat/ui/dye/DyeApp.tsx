@@ -1116,6 +1116,10 @@ export const DyeApp: React.FC<DyeAppProps> = ({
       store.toggleToolsExpanded();
       return;
     }
+    if (key.ctrl && input === "u") {
+      callbacks.onUpdateAndRestart?.();
+      return;
+    }
     if (key.ctrl && input === "k") {
       const actions = buildCommandPaletteActions(callbacks, () =>
         store.toggleToolsExpanded(),
@@ -1388,6 +1392,8 @@ export const DyeApp: React.FC<DyeAppProps> = ({
           message={store.toast?.message ?? null}
           variant={store.toast?.variant ?? "info"}
           onDismiss={() => store.dismissToast()}
+          onClick={store.toast?.onClick}
+          durationMs={store.toast?.durationMs}
         />
       </Box>
     </AlternateScreen>

@@ -55,6 +55,7 @@ import {
 } from "./lib/auth.js";
 import {
   getCurrentVersion,
+  maybeAutoUpdateOnStartup,
   notifyAndRefreshUpdateInBackground,
   runSelfUpdate,
 } from "./lib/updater.js";
@@ -892,9 +893,11 @@ program
  */
 const cliUserArgs = process.argv.slice(2);
 
-program.parseAsync(cliUserArgs, { from: "user" }).catch((err: unknown) => {
-  const message = err instanceof Error ? err.message : "Unexpected CLI failure";
-  logCrash("top-level CLI failure", err);
-  console.error(chalk.red(`[ERROR] ${message} — full trace: ~/.jexxxus/crash.log`));
-  process.exit(1);
-});
+maybeAutoUpdateOnStartup(process.argv)
+  .then(() => program.parseAsync(cliUserArgs, { from: "user" }))
+  .catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : "Unexpected CLI failure";
+    logCrash("top-level CLI failure", err);
+    console.error(chalk.red(`[ERROR] ${message} — full trace: ~/.jexxxus/crash.log`));
+    process.exit(1);
+  });

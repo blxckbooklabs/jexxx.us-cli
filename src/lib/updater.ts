@@ -10,6 +10,7 @@ const __dirname = path.dirname(__filename);
 const PACKAGE_ROOT = path.resolve(__dirname, "../..");
 const CACHE_DIR = path.join(os.homedir(), ".jexxxus");
 const CACHE_FILE = path.join(CACHE_DIR, "update-check.json");
+const PENDING_UPDATE_FILE = path.join(CACHE_DIR, "pending-update.json");
 
 const REPO_SLUG = "blxckbooklabs/jexxx.us-cli";
 const NPM_PACKAGE = "@jexxxus/cli";
@@ -92,6 +93,40 @@ function writeCache(result: UpdateCheckResult): void {
 export function clearUpdateCache(): void {
   try {
     if (fs.existsSync(CACHE_FILE)) fs.unlinkSync(CACHE_FILE);
+  } catch {
+    // ignore
+  }
+}
+
+export interface PendingUpdateRecord {
+  version: string;
+  detectedAt: number;
+}
+
+export function recordPendingUpdate(version: string): void {
+  try {
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+    const record: PendingUpdateRecord = { version: version.trim(), detectedAt: Date.now() };
+    fs.writeFileSync(PENDING_UPDATE_FILE, JSON.stringify(record, null, 2), "utf8");
+  } catch {
+    // non-fatal
+  }
+}
+
+export function getPendingUpdate(): PendingUpdateRecord | null {
+  try {
+    if (!fs.existsSync(PENDING_UPDATE_FILE)) return null;
+    const parsed = JSON.parse(fs.readFileSync(PENDING_UPDATE_FILE, "utf8")) as PendingUpdateRecord;
+    if (!parsed?.version) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingUpdate(): void {
+  try {
+    if (fs.existsSync(PENDING_UPDATE_FILE)) fs.unlinkSync(PENDING_UPDATE_FILE);
   } catch {
     // ignore
   }
@@ -299,6 +334,73 @@ export async function runSelfUpdate(options?: {
   }
 
   clearUpdateCache();
+  clearPendingUpdate();
   const nextVersion = getCurrentVersion();
   console.log(chalk.green(`\n✓ JEXXXUS CLI updated cleanly (v${nextVersion}).`));
+}
+
+/**
+ * If a previous session detected a newer version, auto-update seamlessly on
+ * startup (opt-out: JEXXXUS_NO_AUTO_UPDATE=1) and re-exec the new binary in-place.
+ */
+export async function maybeAutoUpdateOnStartup(argv: string[]): Promise<boolean> {
+  if (
+    process.env.JEXXXUS_NO_AUTO_UPDATE === "1" ||
+    process.env.JEXXXUS_AUTO_UPDATED === "1" ||
+    !process.stdout.isTTY ||
+    !process.stdin.isTTY
+  ) {
+    return false;
+  }
+
+  const subArgs = argv.slice(2);
+  if (
+    subArgs.some((a) =>
+      ["update", "--version", "-V", "--help", "-h"].includes(a),
+    )
+  ) {
+    return false;
+  }
+
+  const pending = getPendingUpdate();
+  const current = getCurrentVersion();
+  if (!pending || !isNewerVersion(pending.version, current)) {
+    if (pending) clearPendingUpdate();
+    return false;
+  }
+
+  console.log(
+    chalk.hex("#FF1A8C")(
+      `✦ Auto-updating JEXXXUS | CLI v${current} → v${pending.version}...`,
+    ),
+  );
+  try {
+    await runSelfUpdate({ force: true });
+    clearPendingUpdate();
+    const res = spawnSync("jexxxus", subArgs, {
+      stdio: "inherit",
+      env: { ...process.env, JEXXXUS_AUTO_UPDATED: "1" },
+    });
+    process.exit(res.status ?? 0);
+  } catch (err) {
+    clearPendingUpdate();
+    console.error(
+      chalk.yellow(
+        `Auto-update skipped (${err instanceof Error ? err.message : String(err)}). Continuing with v${current}.`,
+      ),
+    );
+    return false;
+  }
+}
+
+/** Run self-update and immediately relaunch jexxxus in-place (--resume). */
+export async function updateAndRestartInPlace(resume = true): Promise<never> {
+  await runSelfUpdate({ force: true });
+  clearPendingUpdate();
+  const relaunchArgs = resume ? ["--resume"] : [];
+  const res = spawnSync("jexxxus", relaunchArgs, {
+    stdio: "inherit",
+    env: { ...process.env, JEXXXUS_AUTO_UPDATED: "1" },
+  });
+  process.exit(res.status ?? 0);
 }
