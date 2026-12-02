@@ -90,8 +90,10 @@ Owned by the JEXXXUS platform / tooling team.
 - BLXCKCHAT `account_query` reads **signed-in user's** BLXCKBOOK + NXT vault data and private
   JEXXXUS | TV playlists (`api.playlists`, RLS-scoped Clerk JWT from `/auth login` via
   `createUserSupabaseClient` + `SUPABASE_ANON_KEY`). Operator identity (Clerk name, email,
-  profile image URL, vault/TV snapshot) injects into every signed-in system prompt via
-  `operator-identity.ts`. JEXXXUS super-admin Clerk IDs (`super-admin.ts`, default includes
+  profile image URL, vault/TV snapshot, BLXCKCHAT project/recent-chat snapshot) injects into
+  every signed-in system prompt via `operator-identity.ts`. `fetchBlxckchatSnapshot` queries the
+  `blxckbook` (api schema) client first, then falls back to `nxt` (public schema) because web
+  writes `public.blxckchat_*` while the monorepo migration also defines `api.blxckchat_*`. JEXXXUS super-admin Clerk IDs (`super-admin.ts`, default includes
   `user_3AH8ufbCQvjfxL0RkA75RDDGYsy`) may pass `asUserId` for elevated cross-user reads when
   `SUPABASE_KEY` (service role) is in `.env` — personal vault questions still default to RLS.
   Routing: `account-routing.ts` (collision table, same pattern as TV/VEIL). Export parity:
