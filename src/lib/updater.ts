@@ -16,7 +16,7 @@ const NPM_PACKAGE = "@jexxxus/cli";
 const CHECK_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const FETCH_TIMEOUT_MS = 3_000;
 
-export type InstallMethod = "git-clone" | "npm-global";
+export type InstallMethod = "git-clone" | "homebrew" | "npm-global";
 
 export interface UpdateCheckResult {
   currentVersion: string;
@@ -39,6 +39,13 @@ export function getCurrentVersion(): string {
 
 export function detectInstallMethod(): InstallMethod {
   try {
+    if (
+      PACKAGE_ROOT.includes("/opt/homebrew/") ||
+      PACKAGE_ROOT.includes("/usr/local/Cellar/") ||
+      PACKAGE_ROOT.includes("/home/linuxbrew/")
+    ) {
+      return "homebrew";
+    }
     if (fs.existsSync(path.join(PACKAGE_ROOT, ".git"))) {
       return "git-clone";
     }
@@ -260,7 +267,14 @@ export async function runSelfUpdate(options?: {
 
   console.log(chalk.cyan("Updating JEXXXUS CLI..."));
 
-  if (info.installMethod === "git-clone") {
+  if (info.installMethod === "homebrew") {
+    const res = spawnSync("brew", ["upgrade", "blxckbooklabs/tap/jexxxus"], {
+      stdio: "inherit",
+    });
+    if (res.status !== 0) {
+      throw new Error("Homebrew update failed. Try manually: brew upgrade blxckbooklabs/tap/jexxxus");
+    }
+  } else if (info.installMethod === "git-clone") {
     const steps: Array<[string, string[]]> = [
       ["git", ["pull", "--ff-only", "origin", "main"]],
       ["npm", ["install", "--no-audit", "--no-fund"]],

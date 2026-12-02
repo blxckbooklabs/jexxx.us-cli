@@ -47,3 +47,27 @@ jobs:
           npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_JEXXXUS_CLI }}
+
+      - name: Update Homebrew Tap (blxckbooklabs/homebrew-tap)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "HOMEBREW_TAP_TOKEN not set; skipping automatic Homebrew formula bump."
+            exit 0
+          fi
+          VERSION="${GITHUB_REF_NAME#v}"
+          TARBALL_URL="https://registry.npmjs.org/@jexxxus/cli/-/cli-${VERSION}.tgz"
+          # Wait briefly for npm CDN propagation
+          sleep 10
+          SHA256=$(curl -fsSL "$TARBALL_URL" | sha256sum | awk '{print $1}')
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/blxckbooklabs/homebrew-tap.git" /tmp/homebrew-tap
+          cd /tmp/homebrew-tap
+          sed -i "s|url \".*\"|url \"${TARBALL_URL}\"|" Formula/jexxxus.rb
+          sed -i "s|sha256 \".*\"|sha256 \"${SHA256}\"|" Formula/jexxxus.rb
+          git config user.name "jexxxus-release-bot"
+          git config user.email "bot@jexxx.us"
+          git add Formula/jexxxus.rb
+          git commit -m "chore(formula): bump jexxxus to v${VERSION}" || exit 0
+          git push origin main
