@@ -1,7 +1,22 @@
 import * as fs from "fs";
 
 import type { BlxckchatTool } from "./types.js";
-import { resolveAuthenticatedAccountSession } from "../../account-data/session.js";
+import {
+  resolveAuthenticatedAccountSession,
+  type AuthenticatedAccountSession,
+} from "../../account-data/session.js";
+import {
+  executeToolViaApi,
+  getJexxxusApiBaseUrl,
+} from "../../account-data/jexxxus-api-client.js";
+
+/**
+ * In zero-key end-user sessions (no local Supabase .env), proxy vault writes
+ * through JEXXXUS | API (`POST /api/v1/tools/execute`) with the user's Clerk JWT.
+ */
+function shouldProxyWriteViaApi(session: AuthenticatedAccountSession): boolean {
+  return Boolean(getJexxxusApiBaseUrl()) && (!session.blxckbook || session.mode === "api");
+}
 import {
   addContact,
   updateContact,
@@ -92,6 +107,9 @@ export const addContactTool: BlxckchatTool = {
 
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "add_contact", { ...args, name }, true);
+    }
 
     const options: {
       notes?: string;
@@ -167,6 +185,9 @@ export const updateContactTool: BlxckchatTool = {
 
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "update_contact", { target, contactName, updates }, true);
+    }
 
     const result = await updateContact(resolved.session, target, contactName, updates);
     return result.message;
@@ -200,6 +221,9 @@ export const deleteContactTool: BlxckchatTool = {
 
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "delete_contact", { target, contactName }, true);
+    }
 
     const result = await deleteContact(resolved.session, target, contactName);
     return result.message;
@@ -234,6 +258,9 @@ export const addJournalEntryTool: BlxckchatTool = {
 
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "add_journal_entry", args, true);
+    }
 
     const options: { tags?: string[]; linkedContactNames?: string[] } = {};
     if (Array.isArray(args.tags)) options.tags = args.tags as string[];
@@ -268,6 +295,9 @@ export const updateJournalEntryTool: BlxckchatTool = {
 
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "update_journal_entry", args, true);
+    }
 
     const updates: { title?: string; content?: string; tags?: string[] } = {};
     if (typeof args.title === "string") updates.title = args.title;
@@ -299,6 +329,9 @@ export const deleteJournalEntryTool: BlxckchatTool = {
 
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "delete_journal_entry", { entryIdOrTitle }, true);
+    }
 
     const result = await deleteJournalEntry(resolved.session, entryIdOrTitle);
     return result.message;
@@ -333,6 +366,9 @@ export const manageContactEventTool: BlxckchatTool = {
 
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "manage_contact_event", args, true);
+    }
 
     if (action === "create") {
       const contactName = String(args.contactName ?? "").trim();
@@ -412,6 +448,9 @@ export const managePlaylistTool: BlxckchatTool = {
 
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "manage_playlist", args, true);
+    }
 
     const playlistOptions: { newName?: string; videoId?: string; isPrivate?: boolean } = {};
     if (typeof args.newName === "string") playlistOptions.newName = args.newName;

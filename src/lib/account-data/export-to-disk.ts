@@ -9,7 +9,7 @@ import {
   getJexxxusApiBaseUrl,
   type AccountExportTarget,
 } from "./jexxxus-api-client.js";
-import { resolveAuthenticatedAccountSession } from "./session.js";
+import { clientForTarget, resolveAuthenticatedAccountSession } from "./session.js";
 
 const DEFAULT_EXPORTS_DIR = path.join(os.homedir(), ".jexxxus", "exports");
 
@@ -77,7 +77,7 @@ export async function exportVaultToDisk(
 
   if (target === "blxckbook" || target === "all") {
     const payload = await fetchBlxckbookExport(
-      session.blxckbook,
+      clientForTarget(session, "blxckbook"),
       creds.userId,
       creds.email,
     );
@@ -85,7 +85,7 @@ export async function exportVaultToDisk(
   }
 
   if (target === "nxt" || target === "all") {
-    const payload = await fetchNxtExport(session.nxt, creds.userId);
+    const payload = await fetchNxtExport(clientForTarget(session, "nxt"), creds.userId);
     paths.push(writeExportFile(dir, `nxt-export-${date}.json`, payload));
   }
 

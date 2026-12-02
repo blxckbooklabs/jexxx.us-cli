@@ -1,9 +1,16 @@
 {
   "name": "jexxx.us-cli",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The native CLI agent tool for JEXXXUS",
   "main": "dist/index.js",
   "type": "module",
+  "files": [
+    "dist/",
+    "patches/",
+    "README.md",
+    "SETUP_GUIDE.md",
+    "LICENSE"
+  ],
   "exports": {
     ".": "./dist/index.js",
     "./agent-loop": "./dist/lib/blxckchat/agent-loop.js",
@@ -22,6 +29,7 @@
   },
   "scripts": {
     "build": "tsc && node -e \"const fs=require('fs'),f='dist/index.js';const s=fs.readFileSync(f,'utf8');if(!s.startsWith('#!/usr/bin/env node')){fs.writeFileSync(f,'#!/usr/bin/env node\\n'+s)};fs.chmodSync(f,0o755)\"",
+    "prepare": "npm run build",
     "start": "ts-node src/index.ts",
     "test": "npm run build && node --test dist/__tests__/*.test.js",
     "smoke:rls": "npm run build && node dist/scripts/rls-smoke-test.js",

@@ -53,6 +53,11 @@ import {
   runInteractiveDeviceLogin,
   refreshAccessTokenViaServer,
 } from "./lib/auth.js";
+import {
+  getCurrentVersion,
+  notifyAndRefreshUpdateInBackground,
+  runSelfUpdate,
+} from "./lib/updater.js";
 
 /** Rename the terminal tab/window title (OSC 2) — same technique OpenCode uses. */
 function setTerminalTitle(title: string): void {
@@ -148,7 +153,7 @@ const program = new Command();
 program
   .name("jexxxus")
   .description("JEXXXUS CLI — unified control plane for the JEXXXUS Ecosystem")
-  .version("1.0.0")
+  .version(getCurrentVersion())
   .argument("[prompt]", "One-shot prompt for BLXCKCHAT. Omit to enter interactive REPL mode.")
   .option("-p, --provider <name>", "Named provider config to use for this invocation")
   .option("--resume", "Resume the last autosaved BLXCKCHAT session")
@@ -170,6 +175,9 @@ program
       cmd = cmd.parent;
     }
     printBanner();
+    if (actionCommand.name() !== "update") {
+      notifyAndRefreshUpdateInBackground();
+    }
   })
   .action(async (prompt: string | undefined, options: BlxckchatInvocationOptions) => {
     await launchBlxckchat(prompt, options);
@@ -803,6 +811,26 @@ blxckchatCmd
   .option("--shell", "Opt in to shell access for this session (off by default; every call still requires confirmation and is checked against a hard blocklist)")
   .action(async (prompt: string | undefined, options: BlxckchatInvocationOptions) => {
     await launchBlxckchat(prompt, options);
+  });
+
+program
+  .command("update")
+  .description("Check for and install the latest version of JEXXXUS CLI from GitHub")
+  .option("--check", "Only check if an update is available without installing")
+  .option("-f, --force", "Reinstall even if already on the latest version")
+  .action(async (options: { check?: boolean; force?: boolean }) => {
+    try {
+      await runSelfUpdate({
+        checkOnly: Boolean(options.check),
+        force: Boolean(options.force),
+      });
+      process.exit(0);
+    } catch (err) {
+      console.error(
+        chalk.red(`[ERROR] ${err instanceof Error ? err.message : "Update failed"}`),
+      );
+      process.exit(1);
+    }
   });
 
 program

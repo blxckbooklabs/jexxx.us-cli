@@ -5,6 +5,7 @@ import {
   type Credentials,
 } from "../auth.js";
 import { describeMissingUserEnv, loadOperatorEnv, loadUserEnv } from "../env.js";
+import { getJexxxusApiBaseUrl } from "./jexxxus-api-client.js";
 import { isSuperAdminClerkUser } from "../super-admin.js";
 import { createUserSupabaseClient } from "../user-supabase.js";
 import { createOperatorClient, type DashboardTarget } from "../supabase.js";
@@ -19,10 +20,13 @@ export interface OperatorClients {
 
 export interface AuthenticatedAccountSession {
   creds: Credentials;
-  blxckbook: SupabaseClient;
-  nxt: SupabaseClient;
-  /** api schema — private TV custom playlists (RLS-scoped) */
-  tv: SupabaseClient;
+  /** Direct RLS-scoped Supabase client (null in zero-key API-only mode via api.jexxx.us). */
+  blxckbook: SupabaseClient | null;
+  nxt: SupabaseClient | null;
+  /** api schema — private TV custom playlists (RLS-scoped; null in API-only mode). */
+  tv: SupabaseClient | null;
+  /** "api" when running zero-key against https://api.jexxx.us; "direct" when local Supabase env is loaded. */
+  mode?: "api" | "direct";
   isSuperAdmin: boolean;
   /** Service-role clients — only when super-admin + SUPABASE_KEY in .env */
   operator?: OperatorClients;
@@ -71,7 +75,8 @@ export async function resolveAuthenticatedAccountSession(): Promise<AccountSessi
   }
 
   const env = loadUserEnv();
-  if (!env) {
+  const apiBase = getJexxxusApiBaseUrl();
+  if (!env && !apiBase) {
     return {
       ok: false,
       reason: "missing_user_env",
@@ -92,9 +97,10 @@ export async function resolveAuthenticatedAccountSession(): Promise<AccountSessi
 
     const session: AuthenticatedAccountSession = {
       creds,
-      blxckbook: createUserSupabaseClient(env, getAccessToken, "blxckbook"),
-      nxt: createUserSupabaseClient(env, getAccessToken, "nxt"),
-      tv: createUserSupabaseClient(env, getAccessToken, "blxckbook"),
+      blxckbook: env ? createUserSupabaseClient(env, getAccessToken, "blxckbook") : null,
+      nxt: env ? createUserSupabaseClient(env, getAccessToken, "nxt") : null,
+      tv: env ? createUserSupabaseClient(env, getAccessToken, "blxckbook") : null,
+      mode: env ? "direct" : "api",
       isSuperAdmin,
       resolveAccessToken: getAccessToken,
     };
@@ -128,7 +134,14 @@ export function clientForTarget(
   session: AuthenticatedAccountSession,
   target: DashboardTarget,
 ): SupabaseClient {
-  return target === "nxt" ? session.nxt : session.blxckbook;
+  const client = target === "nxt" ? session.nxt : session.blxckbook;
+  if (!client) {
+    throw new Error(
+      "Direct Supabase client is not configured in this zero-key session. " +
+        "Ensure https://api.jexxx.us is reachable (or set SUPABASE_URL + SUPABASE_ANON_KEY for operator direct mode).",
+    );
+  }
+  return client;
 }
 
 /**
@@ -184,5 +197,11 @@ export function resolveTvClient(
     };
   }
 
+  if (!session.tv) {
+    throw new Error(
+      "Direct Supabase TV client is not configured in this zero-key session. " +
+        "Ensure https://api.jexxx.us is reachable (or set SUPABASE_URL + SUPABASE_ANON_KEY for operator direct mode).",
+    );
+  }
   return { client: session.tv, effectiveUserId, elevated: false };
 }
