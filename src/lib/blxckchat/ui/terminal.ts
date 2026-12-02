@@ -61,7 +61,8 @@ import {
   isSlashCommand,
   parseSlashInput,
 } from "./slash/handler.js";
-import { writeTerminalResetSequences } from "./tty.js";
+import { renderCleanExitScreen } from "./tty.js";
+import { getCurrentVersion } from "../../updater.js";
 import { getDivinityPersonaById } from "../divinities/source.js";
 import { MessageQueue } from "./message-queue.js";
 import { logCrash } from "../crash-log.js";
@@ -761,9 +762,31 @@ export async function startTerminalChat(
     }
   };
 
+  let exiting = false;
+  let glitchTimer: ReturnType<typeof setInterval> | null = null;
+
   const requestExit = (): void => {
+    if (exiting) return;
+    exiting = true;
+    if (glitchTimer) {
+      clearInterval(glitchTimer);
+      glitchTimer = null;
+    }
     persistSessionState();
-    writeTerminalResetSequences();
+    let subtitle: string | undefined;
+    try {
+      subtitle = tui.topBar.getSubtitle();
+      tui.clear();
+      tui.unmount();
+    } catch {
+      // TUI may already be unmounted
+    }
+    renderCleanExitScreen({
+      version: getCurrentVersion(),
+      providerLabel: subtitle ?? `${activeConfig.provider}/${activeConfig.model}`,
+      messageCount: session.messages.length,
+      resumable: session.messages.length > 0,
+    });
     process.exit(0);
   };
 
@@ -1085,13 +1108,27 @@ export async function startTerminalChat(
 
   syncSnapshot();
 
-  const glitchTimer = setInterval(() => {
+  glitchTimer = setInterval(() => {
     tui.topBar.tickGlitch();
     tui.store.notify();
   }, 2800);
 
+  const onSignal = (): void => {
+    requestExit();
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+
   await tui.waitUntilExit();
-  clearInterval(glitchTimer);
+  process.off("SIGINT", onSignal);
+  process.off("SIGTERM", onSignal);
+  if (glitchTimer) {
+    clearInterval(glitchTimer);
+    glitchTimer = null;
+  }
+  if (!exiting) {
+    requestExit();
+  }
 }
 
 function isFreeTierZenModel(catalogId: string, modelId: string): boolean {

@@ -175,3 +175,59 @@ export function teardownBlessedScreen(screen?: blessed.Widgets.Screen): void {
 export function restoreTerminalForReadline(screen?: blessed.Widgets.Screen): void {
   teardownBlessedScreen(screen);
 }
+
+/**
+ * Clear the visible viewport AND scrollback buffer (equivalent to `clear` / Cmd+K)
+ * so the BLXCKCHAT TUI does not linger in the terminal after exit.
+ */
+export function clearTerminalCompletely(): void {
+  if (!process.stdout.isTTY) return;
+  process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
+}
+
+export interface CleanExitScreenOptions {
+  version?: string;
+  providerLabel?: string;
+  messageCount?: number;
+  resumable?: boolean;
+}
+
+/**
+ * Tear down TUI escape modes, clear the terminal screen + scrollback,
+ * and print a minimal OpenCode-style JEXXXUS session summary.
+ */
+export function renderCleanExitScreen(options: CleanExitScreenOptions = {}): void {
+  writeTerminalResetSequences();
+  clearTerminalCompletely();
+
+  const pink = "\x1b[38;2;255;105;180m";
+  const bold = "\x1b[1m";
+  const dim = "\x1b[2m";
+  const reset = "\x1b[0m";
+
+  const versionTag = options.version ? ` ${dim}v${options.version}${reset}` : "";
+  const lines: string[] = [
+    "",
+    `  ${pink}${bold}JEXXXUS${reset} ${dim}│${reset} BLXCKCHAT ${dim}· session closed${reset}${versionTag}`,
+  ];
+
+  const metaParts: string[] = [];
+  if (options.providerLabel) metaParts.push(options.providerLabel);
+  if (typeof options.messageCount === "number" && options.messageCount > 0) {
+    metaParts.push(
+      `${options.messageCount} ${options.messageCount === 1 ? "message" : "messages"} saved`,
+    );
+  }
+  if (metaParts.length > 0) {
+    lines.push(`  ${dim}${metaParts.join(" · ")}${reset}`);
+  }
+
+  if (options.resumable) {
+    lines.push(`  ${dim}Resume:${reset} jexxxus --resume  ${dim}·  Help:${reset} jexxxus --help`);
+  } else {
+    lines.push(`  ${dim}Start again:${reset} jexxxus  ${dim}·  Help:${reset} jexxxus --help`);
+  }
+  lines.push("");
+
+  process.stdout.write(lines.join("\n") + "\n");
+}

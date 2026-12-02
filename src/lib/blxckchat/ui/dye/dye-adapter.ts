@@ -91,6 +91,8 @@ export interface DyeTuiHandles {
   callbacks: DyeActionCallbacks;
   waitUntilExit: () => Promise<void>;
   ready: () => Promise<void>;
+  clear: () => void;
+  unmount: () => void;
 }
 
 export interface DyeAdapterOptions {
@@ -264,7 +266,7 @@ export function createDyeTui(options: DyeAdapterOptions): DyeTuiHandles {
     overlayRef,
   });
 
-  const instance: Instance = render(app);
+  const instance: Instance = render(app, { exitOnCtrlC: false });
 
   let readyResolve: (() => void) | undefined;
   const readyPromise = new Promise<void>((resolve) => {
@@ -285,6 +287,8 @@ export function createDyeTui(options: DyeAdapterOptions): DyeTuiHandles {
     callbacks,
     waitUntilExit: () => instance.waitUntilExit() as Promise<void>,
     ready: () => readyPromise,
+    clear: () => instance.clear(),
+    unmount: () => instance.unmount(),
   };
 
   Object.defineProperty(handles, "overlay", {

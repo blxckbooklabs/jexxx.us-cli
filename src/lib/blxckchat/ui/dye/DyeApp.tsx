@@ -337,6 +337,11 @@ export const DyeApp: React.FC<DyeAppProps> = ({
   };
 
   useInput((input, key) => {
+    if (key.ctrl && input === "c") {
+      callbacks.onExit();
+      return;
+    }
+
     if (store.confirmDialog) {
       if (input === "y" || input === "Y") {
         store.confirmDialog.resolve(true);
@@ -1079,8 +1084,14 @@ export const DyeApp: React.FC<DyeAppProps> = ({
       }
       return;
     }
-    if (key.ctrl && input === "c") return;
-    if (key.ctrl && input === "d") return;
+    if (key.ctrl && input === "c") {
+      callbacks.onExit();
+      return;
+    }
+    if (key.ctrl && input === "d") {
+      callbacks.onExit();
+      return;
+    }
     if (key.ctrl && input === "z") {
       process.kill(process.pid, "SIGTSTP");
       return;

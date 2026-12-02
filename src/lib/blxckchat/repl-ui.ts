@@ -12,8 +12,10 @@ import { createSession } from "./ui/session/session-store.js";
 import {
   canRunBlessedTui,
   prepareStdinForTui,
+  renderCleanExitScreen,
   restoreTerminalForReadline,
 } from "./ui/tty.js";
+import { getCurrentVersion } from "../updater.js";
 import { loadAutosaveSession } from "./ui/session/autosave.js";
 import { logCrash } from "./crash-log.js";
 
@@ -148,7 +150,12 @@ async function startReadlineFallback(
 
   rl.on("close", () => {
     saveLastUsedProvider(activeConfig);
-    console.log(chalk.dim("\nSession ended."));
+    renderCleanExitScreen({
+      version: getCurrentVersion(),
+      providerLabel: `${activeConfig.provider}/${activeConfig.model}`,
+      messageCount: session.messages.length,
+      resumable: session.messages.length > 0,
+    });
     process.exit(0);
   });
 }
