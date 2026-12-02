@@ -10,6 +10,11 @@ import {
 } from "../lib/blxckchat/ui/dye/markdown-dye.js";
 import { getTerminalResetSequences } from "../lib/blxckchat/ui/tty.js";
 import { renderToolEntriesToStyledLines } from "../lib/blxckchat/ui/dye/tool-cards.js";
+import { PasteRegistry, findAtomicPasteStartBefore } from "../lib/blxckchat/ui/dye/paste-store.js";
+import {
+  applyAtMentionCompletion,
+  getAtMentionSuggestions,
+} from "../lib/blxckchat/ui/dye/command-palette.js";
 
 test("markdown-dye renders headings, bold, italic, inline code, fenced code, lists, and tables with styles", () => {
   const md = [
@@ -206,6 +211,46 @@ test("StatusBar renders token/context meter and scrolled indicator without overf
     const screen = harness.getViewportLines().join("\n");
     assert.match(screen, /14\.2k\/128\.0k \(11%\)/);
     assert.match(screen, /↓ scrolled/);
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test("PasteRegistry collapses large pastes, supports atomic Backspace deletion, and expands on submit", () => {
+  const reg = new PasteRegistry();
+  const big = "line 1\nline 2\nline 3\nline 4\nline 5";
+  assert.equal(reg.shouldCollapse(big), true);
+  assert.equal(reg.shouldCollapse("short"), false);
+
+  const marker = reg.register(big);
+  assert.equal(marker, "[paste #1 · +5 lines]");
+
+  const buffer = `Summarize this: ${marker}`;
+  const startIdx = findAtomicPasteStartBefore(buffer, buffer.length);
+  assert.equal(startIdx, "Summarize this: ".length);
+  assert.equal(reg.expand(buffer), `Summarize this: ${big}`);
+});
+
+test("@ Kingdom mention suggestions filter and complete cleanly", () => {
+  const tvHits = getAtMentionSuggestions("check @t");
+  assert.ok(tvHits.some((s) => s.label === "@tv"));
+  assert.equal(applyAtMentionCompletion("check @t", "@tv"), "check @tv ");
+});
+
+test("VirtualTerminal Ctrl+K opens unified Command Palette", async () => {
+  const harness = createVirtualTuiHarness({ cols: 100, rows: 28 });
+  try {
+    applyTuiStory(harness.store, "hero");
+    await harness.waitForRender(60);
+
+    // Ctrl+K (\x0b) opens Command Palette overlay
+    harness.sendKey("\x0b");
+    await harness.waitForRender(80);
+
+    const screen = harness.getViewportLines().join("\n");
+    assert.match(screen, /Command Palette/);
+    assert.match(screen, /Switch Provider/);
+    assert.match(screen, /Toggle Tool Cards/);
   } finally {
     harness.cleanup();
   }

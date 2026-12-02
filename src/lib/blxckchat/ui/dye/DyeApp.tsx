@@ -23,6 +23,11 @@ import { HotkeysOverlay } from "./HotkeysOverlay.js";
 import { PickerOverlay, type PickerDisplayState } from "./PickerOverlay.js";
 import { PromptOverlay, type PromptDisplayState } from "./PromptOverlay.js";
 import { DeviceLoginOverlay } from "./DeviceLoginOverlay.js";
+import {
+  applyAtMentionCompletion,
+  buildCommandPaletteActions,
+  getAtMentionSuggestions,
+} from "./command-palette.js";
 import type { DyeActionCallbacks, PickerItemDef } from "./dye-types.js";
 import type { SlashSuggestion } from "../slash/autocomplete.js";
 import {
@@ -1057,7 +1062,9 @@ export const DyeApp: React.FC<DyeAppProps> = ({
             return;
           }
           const cmdName = s.label.replace(/^\//, "");
-          const newValue = `/${cmdName} `;
+          const newValue = s.label.startsWith("@")
+            ? applyAtMentionCompletion(inputValue, s.label)
+            : `/${cmdName} `;
           store.inputValue = newValue;
           setInputValue(newValue);
         }
@@ -1107,6 +1114,24 @@ export const DyeApp: React.FC<DyeAppProps> = ({
     }
     if (key.ctrl && input === "o") {
       store.toggleToolsExpanded();
+      return;
+    }
+    if (key.ctrl && input === "k") {
+      const actions = buildCommandPaletteActions(callbacks, () =>
+        store.toggleToolsExpanded(),
+      );
+      if (overlayRef?.current) {
+        void overlayRef.current
+          .showPicker(
+            actions.map((a) => a.item),
+            { title: "Command Palette (Ctrl+K)" },
+          )
+          .then((picked) => {
+            if (!picked) return;
+            const match = actions.find((a) => a.id === picked.id);
+            match?.run();
+          });
+      }
       return;
     }
     if (key.ctrl && input === "c") {
@@ -1277,7 +1302,9 @@ export const DyeApp: React.FC<DyeAppProps> = ({
           setSlashSuggestions([]);
         }
       } else {
-        setSlashSuggestions([]);
+        const mentions = getAtMentionSuggestions(value);
+        setSlashSuggestions(mentions);
+        setSlashSelectedIndex(0);
       }
     },
     [store],
