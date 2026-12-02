@@ -194,3 +194,19 @@ test("VirtualTerminal two-tap Esc interrupt guard protects running streams from 
     harness.cleanup();
   }
 });
+
+test("StatusBar renders token/context meter and scrolled indicator without overflowing narrow terminals", async () => {
+  const harness = createVirtualTuiHarness({ cols: 60, rows: 18 });
+  try {
+    applyTuiStory(harness.store, "long-transcript");
+    harness.store.setTokenTelemetry(14_200, 128_000);
+    harness.store.setScrollOffset(5);
+    await harness.waitForRender(80);
+
+    const screen = harness.getViewportLines().join("\n");
+    assert.match(screen, /14\.2k\/128\.0k \(11%\)/);
+    assert.match(screen, /↓ scrolled/);
+  } finally {
+    harness.cleanup();
+  }
+});

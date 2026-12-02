@@ -35,6 +35,8 @@ export class MessageStore {
   hotkeysVisible = false;
   heroMeta: JexxxusHeroMeta | null = null;
   scrollOffset = 0;
+  contextWindowTokens = 128_000;
+  reportedTokens: number | null = null;
   private _version = 0;
 
   subscribe(l: Listener): () => void {
@@ -244,6 +246,27 @@ export class MessageStore {
 
   setSubtitle(text: string): void {
     this.subtitle = text;
+    this.notify();
+  }
+
+  /** Estimate live context token usage from transcript (or provider-reported total). */
+  getEstimatedTokens(): number {
+    if (this.reportedTokens !== null && this.reportedTokens > 0) {
+      return this.reportedTokens;
+    }
+    let chars = 0;
+    for (const b of this.blocks) {
+      if (b.type === "hero") continue;
+      chars += (b.assistantRaw ?? b.content).length;
+    }
+    return Math.round(chars / 4);
+  }
+
+  setTokenTelemetry(usedTokens: number, contextWindow?: number): void {
+    this.reportedTokens = Math.max(0, Math.round(usedTokens));
+    if (contextWindow && contextWindow > 0) {
+      this.contextWindowTokens = contextWindow;
+    }
     this.notify();
   }
 

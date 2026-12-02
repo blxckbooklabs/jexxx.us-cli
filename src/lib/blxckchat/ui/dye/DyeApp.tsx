@@ -1311,7 +1311,14 @@ export const DyeApp: React.FC<DyeAppProps> = ({
             viewportHeight={messageAreaHeight}
           />
         </Box>
-        <StatusBar message={store.statusMessage} messageFocus={messageFocus} />
+        <StatusBar
+          message={store.statusMessage}
+          messageFocus={messageFocus}
+          terminalWidth={termWidth}
+          scrollOffset={store.scrollOffset}
+          usedTokens={store.getEstimatedTokens()}
+          contextWindow={store.contextWindowTokens}
+        />
         <SlashPopup
           suggestions={slashSuggestions}
           selectedIndex={slashSelectedIndex}

@@ -65,7 +65,7 @@ import { renderCleanExitScreen } from "./tty.js";
 import { getCurrentVersion } from "../../updater.js";
 import { getDivinityPersonaById } from "../divinities/source.js";
 import { MessageQueue } from "./message-queue.js";
-import { logCrash } from "../crash-log.js";
+import { consumeRecentCrashNotice, logCrash } from "../crash-log.js";
 import { openExternalEditor } from "./external-editor.js";
 import type { DyeActionCallbacks } from "./dye/dye-types.js";
 import type { PickerItemDef } from "./dye/dye-types.js";
@@ -1111,6 +1111,11 @@ export async function startTerminalChat(
   }
 
   syncSnapshot();
+
+  const crashNotice = consumeRecentCrashNotice();
+  if (crashNotice) {
+    tui.store.showToast(crashNotice, "error");
+  }
 
   glitchTimer = setInterval(() => {
     tui.topBar.tickGlitch();
