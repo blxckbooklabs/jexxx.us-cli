@@ -18,6 +18,7 @@ export interface ToolResult {
   toolName: string;
   result: string;
   status: ToolStatus;
+  durationMs?: number;
   timestamp: Date;
 }
 

@@ -27,6 +27,7 @@ export class MessageStore {
   inputValue = "";
   isProcessing = false;
   focusedThinkingIndex: number | null = null;
+  toolsExpanded = false;
   glitchSeed = 0;
   toast: ToastState | null = null;
   confirmDialog: ConfirmDialogState | null = null;
@@ -223,6 +224,11 @@ export class MessageStore {
     if (tbs.length === 0) return;
     const anyExpanded = tbs.some((tb) => !tb.collapsed);
     for (const tb of tbs) tb.collapsed = anyExpanded;
+    this.notify();
+  }
+
+  toggleToolsExpanded(): void {
+    this.toolsExpanded = !this.toolsExpanded;
     this.notify();
   }
 

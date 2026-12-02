@@ -12,6 +12,7 @@ import {
   type StyledRenderLine,
   type StyledSegment,
 } from "./markdown-dye.js";
+import { renderToolEntriesToStyledLines } from "./tool-cards.js";
 
 const PINK = "#ec4899";
 const TEXT = "#f5f5f5";
@@ -92,9 +93,10 @@ function buildRenderLines(
         const thinkState = (block.thinkingBlocks ?? [])
           .map((tb) => `${tb.id}:${tb.collapsed ? "c" : "e"}`)
           .join(",");
+        const streamThinkPreview = block.isStreaming ? (block.streamThinkingRaw ?? "") : "";
         const focusKey =
           store.focusedThinkingIndex !== null ? `f${store.focusedThinkingIndex}` : "nf";
-        const fingerprint = `assist:${block.isStreaming ? "s" : "f"}:${thinkState}:${focusKey}:${rawBody}`;
+        const fingerprint = `assist:${block.isStreaming ? "s" : "f"}:${thinkState}:${streamThinkPreview.length}:${focusKey}:${rawBody}`;
 
         const startThinkIdx = thinkIdx;
         thinkIdx += block.thinkingBlocks?.length ?? 0;
@@ -110,6 +112,24 @@ function buildRenderLines(
               { text: ` ${hdrBar}`, color: "gray", dim: true },
             ],
           });
+
+          if (block.isStreaming && block.streamThinkingRaw && block.streamThinkingRaw.trim().length > 0) {
+            const firstThought =
+              block.streamThinkingRaw
+                .trim()
+                .split("\n")
+                .pop()
+                ?.slice(0, Math.max(16, contentWidth - 18)) ?? "";
+            out.push({
+              key: `think-live-${i}`,
+              segments: [
+                { text: "  ◐ Thinking", color: PINK, bold: true },
+                firstThought
+                  ? { text: ` · ${firstThought}`, color: TEXT_MUTED, italic: true }
+                  : { text: "…", color: TEXT_MUTED, italic: true },
+              ],
+            });
+          }
 
           if (block.thinkingBlocks) {
             let localThink = startThinkIdx;
@@ -167,26 +187,17 @@ function buildRenderLines(
 
       case "tool": {
         if (block.toolEntries) {
-          const fp = `tool:${block.toolEntries.map((t) => `${t.toolName}:${t.status}:${t.result.length}`).join("|")}`;
-          const cached = cache.getOrRender(`b-${i}`, fp, contentWidth, () => {
-            const out: StyledRenderLine[] = [];
-            for (let ti = 0; ti < block.toolEntries!.length; ti++) {
-              const te = block.toolEntries![ti]!;
-              const preview = te.result
-                .slice(0, Math.max(24, contentWidth - te.toolName.length - 8))
-                .replace(/\n/g, " ");
-              out.push({
-                key: `tool-${i}-${ti}-${te.toolName}`,
-                segments: [
-                  { text: "  ⚙ ", color: PINK, dim: true },
-                  { text: te.toolName, color: TEXT_MUTED, bold: true },
-                  { text: `: ${preview}`, color: "gray", dim: true },
-                ],
-                dim: true,
-              });
-            }
-            return out;
-          });
+          const fp = `tool:${store.toolsExpanded ? "exp" : "col"}:${block.toolEntries
+            .map((t) => `${t.toolName}:${t.status}:${t.durationMs ?? 0}:${t.result.length}`)
+            .join("|")}`;
+          const cached = cache.getOrRender(`b-${i}`, fp, contentWidth, () =>
+            renderToolEntriesToStyledLines(
+              block.toolEntries!,
+              `tool-${i}`,
+              contentWidth,
+              store.toolsExpanded,
+            ),
+          );
           lines.push(...cached);
         }
         break;

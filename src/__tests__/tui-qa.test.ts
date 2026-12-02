@@ -9,6 +9,7 @@ import {
   BlockRenderCache,
 } from "../lib/blxckchat/ui/dye/markdown-dye.js";
 import { getTerminalResetSequences } from "../lib/blxckchat/ui/tty.js";
+import { renderToolEntriesToStyledLines } from "../lib/blxckchat/ui/dye/tool-cards.js";
 
 test("markdown-dye renders headings, bold, italic, inline code, fenced code, lists, and tables with styles", () => {
   const md = [
@@ -137,4 +138,59 @@ test("getTerminalResetSequences disables mouse, bracketed paste, focus, Kitty ke
   assert.ok(seq.includes("\x1b[<u"), "pop Kitty keyboard");
   assert.ok(seq.includes("\x1b[?1049l"), "leave alt screen");
   assert.ok(seq.includes("\x1b[0m"), "reset SGR");
+});
+
+test("tool-cards groups consecutive read-only kingdom queries when collapsed and expands on Ctrl+O", () => {
+  const entries = [
+    { id: "1", toolName: "tv_query", result: "Found 603 videos\nLine 2", status: "success" as const, durationMs: 120, timestamp: new Date() },
+    { id: "2", toolName: "bible_query", result: "Genesis 1:1\nIn the beginning", status: "success" as const, durationMs: 85, timestamp: new Date() },
+    { id: "3", toolName: "account_query", result: "14 contacts", status: "success" as const, durationMs: 215, timestamp: new Date() },
+  ];
+
+  const collapsed = renderToolEntriesToStyledLines(entries, "t", 80, false);
+  const collapsedText = collapsed.map((l) => l.segments.map((s) => s.text).join("")).join("\n");
+  assert.match(collapsedText, /3 kingdom queries/);
+  assert.match(collapsedText, /420ms/);
+
+  const expanded = renderToolEntriesToStyledLines(entries, "t", 80, true);
+  const expandedText = expanded.map((l) => l.segments.map((s) => s.text).join("")).join("\n");
+  assert.match(expandedText, /tv_query/);
+  assert.match(expandedText, /bible_query/);
+  assert.match(expandedText, /Genesis 1:1/);
+});
+
+test("VirtualTerminal two-tap Esc interrupt guard protects running streams from single accidental Esc", async () => {
+  let abortCount = 0;
+  const harness = createVirtualTuiHarness({
+    cols: 100,
+    rows: 26,
+    callbacks: {
+      onAbort: () => {
+        abortCount++;
+      },
+    },
+  });
+  try {
+    applyTuiStory(harness.store, "streaming-tools");
+    harness.store.isProcessing = true;
+    harness.store.notify();
+    await harness.waitForRender(60);
+
+    // Verify live streaming thinking header renders cleanly
+    const beforeEsc = harness.getViewportLines().join("\n");
+    assert.match(beforeEsc, /Thinking/);
+
+    // First Esc arms warning without aborting
+    harness.sendKey("\x1b");
+    await harness.waitForRender(50);
+    assert.equal(abortCount, 0);
+    assert.equal(harness.store.statusMessage, "Esc again to interrupt");
+
+    // Second Esc within window triggers onAbort
+    harness.sendKey("\x1b");
+    await harness.waitForRender(50);
+    assert.equal(abortCount, 1);
+  } finally {
+    harness.cleanup();
+  }
 });

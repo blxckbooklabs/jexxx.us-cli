@@ -85,6 +85,8 @@ export const DyeApp: React.FC<DyeAppProps> = ({
   const [slashSelectedIndex, setSlashSelectedIndex] = React.useState(0);
   const [messageFocus, setMessageFocus] = React.useState(false);
   const previousStatusRef = React.useRef("");
+  const escInterruptUntilRef = React.useRef<number>(0);
+  const escInterruptTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [pickerState, setPickerState] =
     React.useState<PickerDisplayState | null>(null);
@@ -1078,10 +1080,33 @@ export const DyeApp: React.FC<DyeAppProps> = ({
         return;
       }
       if (store.isProcessing) {
-        callbacks.onAbort();
+        const now = Date.now();
+        if (now <= escInterruptUntilRef.current) {
+          escInterruptUntilRef.current = 0;
+          if (escInterruptTimerRef.current) {
+            clearTimeout(escInterruptTimerRef.current);
+            escInterruptTimerRef.current = null;
+          }
+          callbacks.onAbort();
+        } else {
+          previousStatusRef.current = store.statusMessage;
+          escInterruptUntilRef.current = now + 1800;
+          store.setStatusMessage("Esc again to interrupt");
+          if (escInterruptTimerRef.current) clearTimeout(escInterruptTimerRef.current);
+          escInterruptTimerRef.current = setTimeout(() => {
+            escInterruptUntilRef.current = 0;
+            if (store.statusMessage === "Esc again to interrupt") {
+              store.setStatusMessage(previousStatusRef.current || "? hotkeys · / commands · esc abort");
+            }
+          }, 1800);
+        }
       } else {
         callbacks.onEscape();
       }
+      return;
+    }
+    if (key.ctrl && input === "o") {
+      store.toggleToolsExpanded();
       return;
     }
     if (key.ctrl && input === "c") {
