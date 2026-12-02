@@ -843,6 +843,21 @@ blxckchatCmd
   });
 
 program
+  .command("connect")
+  .description("Quick BYOK provider setup (auto-detects shell API keys & syncs live models from models.dev)")
+  .action(async () => {
+    try {
+      await runConfigureFlow();
+      process.exit(0);
+    } catch (err) {
+      console.error(
+        chalk.red(`[ERROR] ${err instanceof Error ? err.message : "Connect failed"}`),
+      );
+      process.exit(1);
+    }
+  });
+
+program
   .command("update")
   .description("Check for and install the latest version of JEXXXUS CLI from GitHub")
   .option("--check", "Only check if an update is available without installing")

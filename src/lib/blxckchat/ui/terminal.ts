@@ -936,15 +936,27 @@ export async function startTerminalChat(
         tui.statusBar.setMessage("Aborted — ready");
       } else {
         const msg = err instanceof Error ? err.message : "Unknown error";
-        logCrash(
-          `runAgent turn (provider: ${activeConfig.provider}/${activeConfig.model})`,
-          err,
-        );
+        const isProviderQuotaOrAuth =
+          /\b(401|402|403|429)\b|usage credits|spending limit|rate limit|free usage limit|invalid api key|unauthorized/i.test(
+            msg,
+          );
+        if (!isProviderQuotaOrAuth) {
+          logCrash(
+            `runAgent turn (provider: ${activeConfig.provider}/${activeConfig.model})`,
+            err,
+          );
+        }
         tui.messageBox.cancelInFlightAssistant();
         tui.messageBox.appendError(
-          `[ERROR] ${msg} — full trace: ~/.jexxxus/crash.log`,
+          isProviderQuotaOrAuth
+            ? `${activeConfig.provider}/${activeConfig.model}: ${msg}\n   Tip: switch providers with /provider or models with /model.`
+            : `[ERROR] ${msg} — full trace: ~/.jexxxus/crash.log`,
         );
-        tui.statusBar.setMessage(`Error: ${msg}`);
+        tui.statusBar.setMessage(
+          isProviderQuotaOrAuth
+            ? "Provider quota/auth limit — run /provider to switch"
+            : `Error: ${msg}`,
+        );
       }
     } finally {
       abortController = null;

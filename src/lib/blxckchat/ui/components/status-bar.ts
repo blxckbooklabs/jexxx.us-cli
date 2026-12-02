@@ -1,7 +1,7 @@
 import blessed from "blessed";
 
 import { buildStatusBarPlain } from "../renderer/plain-text.js";
-import { THEME, TAG, glitchNoise } from "../theme.js";
+import { THEME, TAG } from "../theme.js";
 
 export interface StatusBarHandle {
   element: blessed.Widgets.BoxElement;
@@ -35,11 +35,8 @@ export function createStatusBar(
   });
 
   const render = (): void => {
-    const cols = Math.max(40, (screen.width as number) || 80);
-    const noise = glitchNoise(4, message.length);
-    const pad = Math.max(0, cols - message.length - noise.length - 4);
     bar.setContent(
-      `${TAG.dim}░${TAG.dimEnd} ${TAG.muted}${message}${TAG.mutedEnd}${" ".repeat(pad)}${TAG.pink}${noise}${TAG.pinkEnd}`,
+      ` ${TAG.pink}●${TAG.pinkEnd} ${TAG.muted}${message}${TAG.mutedEnd}`,
     );
     screen.render();
     options.onUpdate?.();
