@@ -1,6 +1,6 @@
 {
   "name": "@jexxxus/cli",
-  "version": "1.3.3",
+  "version": "1.3.4",
   "description": "The native CLI agent tool for JEXXXUS",
   "publishConfig": {
     "access": "public"

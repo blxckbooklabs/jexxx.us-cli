@@ -6,6 +6,7 @@ import {
   readPublicMarkdownFile,
 } from "./veil-security.js";
 import { resolveVeilArticlesPath, resolveVeilRepoPath } from "./path-resolver.js";
+import { getJexxxusApiBaseUrl } from "./account-data/jexxxus-api-client.js";
 
 /**
  * Read-only access to **public** VEIL articles — the same content published on
@@ -47,7 +48,7 @@ export interface VeilArticleMeta {
   category?: string;
   categorySlug?: string;
   url: string;
-  source: "local" | "rss";
+  source: "api" | "local" | "rss";
 }
 
 export interface VeilArticle extends VeilArticleMeta {
@@ -71,9 +72,9 @@ interface LocalCategory {
 }
 
 let rssCache: { fetchedAt: number; articles: VeilArticle[] } | null = null;
-const RSS_CACHE_MS = 5 * 60 * 1000;
+const RSS_CACHE_MS = 2 * 60 * 1000;
 
-export type VeilContentSource = "veil-repo" | "obsidian-mirror" | "public-rss";
+export type VeilContentSource = "live-api" | "veil-repo" | "obsidian-mirror" | "public-rss";
 
 export interface VeilContentSourceInfo {
   source: VeilContentSource;
@@ -361,6 +362,60 @@ export function parseVeilRssFeed(xml: string, baseUrl: string = getVeilPublicBas
   return articles;
 }
 
+async function fetchLiveApiVeilArticles(baseUrl: string): Promise<VeilArticle[] | null> {
+  const apiBase = getJexxxusApiBaseUrl();
+  if (!apiBase) return null;
+
+  const url = `${apiBase.replace(/\/$/, "")}/api/v1/veil/articles?limit=500`;
+  const response = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) return null;
+
+  const payload = (await response.json()) as {
+    articles?: Array<{
+      slug?: string;
+      title?: string;
+      description?: string;
+      publishedAt?: string;
+      author?: string;
+      category?: string;
+      url?: string;
+      body?: string;
+      bodyFormat?: "html" | "markdown";
+    }>;
+  };
+  if (!Array.isArray(payload.articles) || payload.articles.length === 0) return null;
+
+  const articles: VeilArticle[] = [];
+  for (const row of payload.articles) {
+    const slug = row.slug?.trim();
+    const title = row.title?.trim();
+    if (!slug || !title) continue;
+    const entry: VeilArticle = {
+      slug,
+      title,
+      description: row.description?.trim() || title,
+      publishedAt: row.publishedAt ?? "",
+      url: row.url?.trim() || `${baseUrl}/articles/${slug}`,
+      source: "api",
+      body: row.body ?? row.description ?? title,
+      bodyFormat: row.bodyFormat === "html" ? "html" : "markdown",
+    };
+    if (row.author) {
+      entry.author = row.author;
+      entry.authorSlug = slugifyVeil(row.author);
+    }
+    if (row.category) {
+      entry.category = row.category;
+      entry.categorySlug = slugifyVeil(row.category);
+    }
+    articles.push(entry);
+  }
+  return articles.length > 0 ? articles : null;
+}
+
 async function fetchPublicRssArticles(force = false): Promise<VeilArticle[]> {
   const now = Date.now();
   if (!force && rssCache && now - rssCache.fetchedAt < RSS_CACHE_MS) {
@@ -368,6 +423,17 @@ async function fetchPublicRssArticles(force = false): Promise<VeilArticle[]> {
   }
 
   const baseUrl = getVeilPublicBaseUrl();
+
+  try {
+    const apiArticles = await fetchLiveApiVeilArticles(baseUrl);
+    if (apiArticles && apiArticles.length > 0) {
+      rssCache = { fetchedAt: now, articles: apiArticles };
+      return apiArticles;
+    }
+  } catch {
+    // fall through to public RSS feed
+  }
+
   const feedUrl = `${baseUrl}/feed.xml`;
   const response = await fetch(feedUrl, {
     headers: { Accept: "application/rss+xml, application/xml, text/xml" },
@@ -382,14 +448,27 @@ async function fetchPublicRssArticles(force = false): Promise<VeilArticle[]> {
   return articles;
 }
 
-/** Load all public VEIL articles (local posts when available, else RSS). */
+/** Load all public VEIL articles (explicit local override first, else live API → RSS → local). */
 export async function listVeilArticles(): Promise<VeilArticleMeta[]> {
+  if (process.env.VEIL_CONTENT_PATH?.trim()) {
+    const local = loadLocalArticles();
+    if (local) {
+      return local.map(({ body: _body, bodyFormat: _fmt, ...meta }) => meta);
+    }
+  }
+  try {
+    const remote = await fetchPublicRssArticles();
+    if (remote.length > 0) {
+      return remote.map(({ body: _body, bodyFormat: _fmt, ...meta }) => meta);
+    }
+  } catch {
+    // offline fallback to local clone
+  }
   const local = loadLocalArticles();
   if (local) {
     return local.map(({ body: _body, bodyFormat: _fmt, ...meta }) => meta);
   }
-  const remote = await fetchPublicRssArticles();
-  return remote.map(({ body: _body, bodyFormat: _fmt, ...meta }) => meta);
+  return [];
 }
 
 function normalizeSearchText(value: string): string {
