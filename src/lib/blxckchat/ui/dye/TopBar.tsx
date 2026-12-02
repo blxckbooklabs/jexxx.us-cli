@@ -9,10 +9,21 @@ const BG = "#050505";
 interface TopBarProps {
   subtitle: string;
   glitchSeed: number;
+  terminalWidth?: number;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({ subtitle }) => {
-  const model = subtitle.length > 48 ? `${subtitle.slice(0, 45)}…` : subtitle;
+export const TopBar: React.FC<TopBarProps> = ({
+  subtitle,
+  terminalWidth = 80,
+}) => {
+  const safeWidth = Math.max(40, terminalWidth);
+  // Reserve space for " JEXXXUS | BLXCKCHAT · " (23) + "  ● LIVE" (8) + 2 padding
+  const maxModelLen = Math.max(10, safeWidth - 34);
+  const model =
+    subtitle.length > maxModelLen
+      ? `${subtitle.slice(0, Math.max(4, maxModelLen - 1))}…`
+      : subtitle;
+  const divider = "─".repeat(Math.max(20, safeWidth - 2));
 
   return (
     <Box flexDirection="column" height={2} marginTop={1} backgroundColor={BG}>
@@ -24,7 +35,7 @@ export const TopBar: React.FC<TopBarProps> = ({ subtitle }) => {
         <Text color={TEXT_MUTED}>{model}</Text>
         <Text color={PINK}>  ● LIVE</Text>
       </Text>
-      <Text color="gray">{"─".repeat(72)}</Text>
+      <Text color="gray">{" "}{divider}</Text>
     </Box>
   );
 };

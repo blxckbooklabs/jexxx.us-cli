@@ -1,11 +1,17 @@
 import React from "react";
 import { Box, Text } from "@sauerapple/dye";
 import type { MessageStore } from "./message-store.js";
-import { renderUserMessageBox } from "../renderer/markdown.js";
 import { formatThinkingBlock } from "../components/thinking-block.js";
 import { stripBlessedTags } from "../renderer/plain-text.js";
 import { WORD, ROWS, PINK_LETTER_INDEX } from "../components/jexxxus-hero.js";
 import { GLYPHS } from "../components/jexxxus-hero.js";
+import {
+  BlockRenderCache,
+  renderMarkdownToStyledLines,
+  wrapStyledSegments,
+  type StyledRenderLine,
+  type StyledSegment,
+} from "./markdown-dye.js";
 
 const PINK = "#ec4899";
 const TEXT = "#f5f5f5";
@@ -14,45 +20,22 @@ const ERROR = "#f87171";
 
 const LETTER_GAP = 1;
 
-interface RenderSegment {
-  text: string;
-  color: string;
-}
-
-interface RenderLine {
-  key: string;
-  text: string;
-  color: string;
-  dim: boolean;
-  segments?: RenderSegment[];
-}
-
 function stripTags(text: string): string {
   return stripBlessedTags(text);
 }
 
-function normalizeText(text: string): string {
-  return text
-    .replace(/[▌]/g, "|")
-    .replace(/[◇]/g, "*")
-    .replace(/[▶]/g, ">")
-    .replace(/[▼]/g, "v")
-    .replace(/[⋯…]/g, "...");
-}
-
 /**
- * The hero (idle-screen ASCII logo + subtitle) is handled by its own
- * dedicated centered component, not this line array — see
- * `HeroCentered` below. `dismissHero()` always runs before any other
- * block is appended (message-store.ts#appendUser), so a hero block can
- * only ever appear alone; this function is never called while one is
- * present.
+ * Build width-wrapped, styled render lines for all visible blocks,
+ * using incremental per-block caching so streaming tokens only re-layout
+ * the active block instead of the entire transcript.
  */
 function buildRenderLines(
   store: MessageStore,
   termWidth: number,
-): RenderLine[] {
-  const lines: RenderLine[] = [];
+  cache: BlockRenderCache,
+): StyledRenderLine[] {
+  const contentWidth = Math.max(24, termWidth - 4);
+  const lines: StyledRenderLine[] = [];
   let thinkIdx = 0;
 
   for (let i = 0; i < store.blocks.length; i++) {
@@ -62,8 +45,7 @@ function buildRenderLines(
     if (i > 0 && (block.type === "user" || block.type === "welcome")) {
       lines.push({
         key: `sep-${i}`,
-        text: "· ".repeat(6),
-        color: "gray",
+        segments: [{ text: "", color: "gray" }],
         dim: true,
       });
     }
@@ -71,119 +53,190 @@ function buildRenderLines(
     switch (block.type) {
       case "hero":
         break;
+
       case "user": {
-        const plain = stripTags(renderUserMessageBox(block.content));
-        for (const [li, line] of plain.split("\n").entries()) {
-          lines.push({
-            key: `user-${i}-${li}`,
-            text: line,
-            color: PINK,
-            dim: false,
-          });
-        }
-        break;
-      }
-      case "assistant": {
-        lines.push({
-          key: `assist-hdr-${i}`,
-          text: "╭─ blxckchat ───────────────────",
-          color: "gray",
-          dim: true,
-        });
-        if (block.thinkingBlocks) {
-          for (const tb of block.thinkingBlocks) {
-            const marker =
-              thinkIdx === store.focusedThinkingIndex ? "▸ " : "  ";
-            const plain = marker + stripTags(formatThinkingBlock(tb));
-            lines.push({
-              key: `think-${i}-${thinkIdx}`,
-              text: tb.collapsed ? `${marker}[▼ think] ...` : plain,
-              color: "gray",
-              dim: true,
-            });
-            thinkIdx++;
+        const fingerprint = `user:${block.content}`;
+        const cached = cache.getOrRender(`b-${i}`, fingerprint, contentWidth, () => {
+          const out: StyledRenderLine[] = [
+            {
+              key: `user-hdr-${i}`,
+              segments: [
+                { text: "┃ ", color: PINK, bold: true },
+                { text: "you", color: PINK, bold: true },
+              ],
+            },
+          ];
+          const prefix: StyledSegment = { text: "┃ ", color: PINK };
+          let li = 0;
+          for (const rawLine of block.content.replace(/\r\n/g, "\n").split("\n")) {
+            const wrapped = wrapStyledSegments(
+              [prefix, { text: rawLine, color: TEXT }],
+              contentWidth,
+              prefix,
+            );
+            for (const row of wrapped) {
+              out.push({ key: `user-${i}-${li++}`, segments: row });
+            }
           }
-        }
-        const body = normalizeText(stripTags(block.content));
-        for (const [li, line] of body.split("\n").entries()) {
-          lines.push({
-            key: `assist-${i}-${li}`,
-            text: line,
-            color: TEXT,
-            dim: false,
-          });
-        }
-        lines.push({
-          key: `assist-foot-${i}`,
-          text: "╰────────────────────────",
-          color: "gray",
-          dim: true,
+          return out;
         });
+        lines.push(...cached);
         break;
       }
+
+      case "assistant": {
+        const rawBody =
+          (block.assistantRaw && block.assistantRaw.length > 0
+            ? block.assistantRaw
+            : stripTags(block.content)) || "";
+        const thinkState = (block.thinkingBlocks ?? [])
+          .map((tb) => `${tb.id}:${tb.collapsed ? "c" : "e"}`)
+          .join(",");
+        const focusKey =
+          store.focusedThinkingIndex !== null ? `f${store.focusedThinkingIndex}` : "nf";
+        const fingerprint = `assist:${block.isStreaming ? "s" : "f"}:${thinkState}:${focusKey}:${rawBody}`;
+
+        const startThinkIdx = thinkIdx;
+        thinkIdx += block.thinkingBlocks?.length ?? 0;
+
+        const cached = cache.getOrRender(`b-${i}`, fingerprint, contentWidth, () => {
+          const out: StyledRenderLine[] = [];
+          const hdrBar = "─".repeat(Math.max(8, Math.min(contentWidth - 16, 48)));
+          out.push({
+            key: `assist-hdr-${i}`,
+            segments: [
+              { text: "╭─ ", color: "gray", dim: true },
+              { text: "blxckchat", color: PINK, bold: true },
+              { text: ` ${hdrBar}`, color: "gray", dim: true },
+            ],
+          });
+
+          if (block.thinkingBlocks) {
+            let localThink = startThinkIdx;
+            for (const tb of block.thinkingBlocks) {
+              const marker =
+                localThink === store.focusedThinkingIndex ? "▸ " : "  ";
+              if (tb.collapsed) {
+                const firstLine = tb.content.trim().split("\n")[0]?.slice(0, Math.max(16, contentWidth - 18)) ?? "";
+                out.push({
+                  key: `think-${i}-${localThink}`,
+                  segments: [
+                    { text: `${marker}▸ thought`, color: TEXT_MUTED, dim: true, italic: true },
+                    firstLine
+                      ? { text: ` · ${firstLine}`, color: "gray", dim: true }
+                      : { text: "", color: "gray", dim: true },
+                  ],
+                  dim: true,
+                });
+              } else {
+                const plain = stripTags(formatThinkingBlock(tb));
+                const tPrefix: StyledSegment = { text: "  │ ", color: "gray", dim: true };
+                let ti = 0;
+                for (const tl of plain.split("\n")) {
+                  for (const row of wrapStyledSegments(
+                    [tPrefix, { text: tl, color: TEXT_MUTED, italic: true }],
+                    contentWidth,
+                    tPrefix,
+                  )) {
+                    out.push({ key: `think-${i}-${localThink}-${ti++}`, segments: row, dim: true });
+                  }
+                }
+              }
+              localThink++;
+            }
+          }
+
+          if (rawBody.length > 0) {
+            out.push(
+              ...renderMarkdownToStyledLines(rawBody, `assist-${i}`, contentWidth),
+            );
+          }
+
+          const footBar = "─".repeat(Math.max(8, Math.min(contentWidth - 4, 28)));
+          out.push({
+            key: `assist-foot-${i}`,
+            segments: [{ text: `╰${footBar}`, color: "gray", dim: true }],
+            dim: true,
+          });
+          return out;
+        });
+
+        lines.push(...cached);
+        break;
+      }
+
       case "tool": {
         if (block.toolEntries) {
-          for (const te of block.toolEntries) {
-            const preview = te.result.slice(0, 200).replace(/\n/g, " ");
-            lines.push({
-              key: `tool-${i}-${te.toolName}`,
-              text: `  ${te.toolName}: ${preview}`,
-              color: "gray",
-              dim: true,
-            });
+          const fp = `tool:${block.toolEntries.map((t) => `${t.toolName}:${t.status}:${t.result.length}`).join("|")}`;
+          const cached = cache.getOrRender(`b-${i}`, fp, contentWidth, () => {
+            const out: StyledRenderLine[] = [];
+            for (let ti = 0; ti < block.toolEntries!.length; ti++) {
+              const te = block.toolEntries![ti]!;
+              const preview = te.result
+                .slice(0, Math.max(24, contentWidth - te.toolName.length - 8))
+                .replace(/\n/g, " ");
+              out.push({
+                key: `tool-${i}-${ti}-${te.toolName}`,
+                segments: [
+                  { text: "  ⚙ ", color: PINK, dim: true },
+                  { text: te.toolName, color: TEXT_MUTED, bold: true },
+                  { text: `: ${preview}`, color: "gray", dim: true },
+                ],
+                dim: true,
+              });
+            }
+            return out;
+          });
+          lines.push(...cached);
+        }
+        break;
+      }
+
+      case "error": {
+        const plain = stripTags(block.content);
+        const prefix: StyledSegment = { text: "⚡ ", color: ERROR, bold: true };
+        let li = 0;
+        for (const rawLine of plain.split("\n")) {
+          for (const row of wrapStyledSegments(
+            [prefix, { text: rawLine, color: ERROR }],
+            contentWidth,
+            { text: "   ", color: ERROR },
+          )) {
+            lines.push({ key: `err-${i}-${li++}`, segments: row });
           }
         }
         break;
       }
-      case "error": {
-        const plain = stripTags(block.content);
-        for (const [li, line] of plain.split("\n").entries()) {
-          lines.push({
-            key: `err-${i}-${li}`,
-            text: `⚡ ${line}`,
-            color: ERROR,
-            dim: false,
-          });
-        }
-        break;
-      }
+
       case "system": {
         const plain = stripTags(block.content);
-        lines.push({
-          key: `sys-${i}`,
-          text: ` · ${plain}`,
-          color: "gray",
-          dim: true,
-        });
+        const prefix: StyledSegment = { text: " · ", color: "gray", dim: true };
+        let li = 0;
+        for (const row of wrapStyledSegments(
+          [prefix, { text: plain, color: TEXT_MUTED, dim: true }],
+          contentWidth,
+          { text: "   ", color: "gray", dim: true },
+        )) {
+          lines.push({ key: `sys-${i}-${li++}`, segments: row, dim: true });
+        }
         break;
       }
     }
   }
+
   return lines;
 }
 
 interface HeroRow {
   key: string;
-  segments: RenderSegment[];
+  segments: { text: string; color: string }[];
 }
 
-/**
- * Renders the idle-screen hero (ASCII logo + subtitle) inside its own
- * `flexGrow`/`justifyContent="center"`/`alignItems="center"` container so
- * Ink/Dye's real flexbox layout — which already knows the true available
- * height inside the parent's `flexGrow` box (see DyeApp.tsx) — does the
- * vertical AND horizontal centering. No terminal-height arithmetic here;
- * that's what kept undershooting/overshooting across terminal sizes when
- * this was hand-computed as blank leading lines mixed into the scrollable
- * line array. `alignItems="center"` on the outer Box centers each row
- * horizontally on its own, so rows are built at their natural width with
- * no manual left-padding.
- */
 const HeroCentered: React.FC<{ content: string }> = ({ content }) => {
   const rows: HeroRow[] = [];
 
   for (let r = 0; r < ROWS; r++) {
-    const segments: RenderSegment[] = [];
+    const segments: { text: string; color: string }[] = [];
     for (let li = 0; li < WORD.length; li++) {
       const ch = WORD[li] as string;
       const glyph = GLYPHS[ch]?.[r] ?? "";
@@ -227,41 +280,32 @@ interface MessageViewProps {
   onScroll: (offset: number) => void;
   terminalWidth: number;
   terminalHeight: number;
-  /**
-   * Real measured height (rows) of this component's flexGrow container,
-   * from `measureElement` in DyeApp.tsx. The sibling chrome (TopBar,
-   * StatusBar, InputView) doesn't add up to a fixed number of rows across
-   * every render — falls back to a `terminalHeight - 6` guess only before
-   * the first post-layout measurement lands.
-   */
   viewportHeight?: number | undefined;
 }
 
 export const MessageView: React.FC<MessageViewProps> = ({
   store,
   scrollOffset,
-  onScroll,
   terminalWidth,
   terminalHeight,
   viewportHeight,
 }) => {
+  const cacheRef = React.useRef<BlockRenderCache | null>(null);
+  if (!cacheRef.current) {
+    cacheRef.current = new BlockRenderCache();
+  }
+
   const soleHero =
     store.blocks.length === 1 && store.blocks[0]?.type === "hero"
       ? store.blocks[0]
       : null;
 
-  const viewHeight = viewportHeight ?? terminalHeight - 6;
+  const viewHeight = Math.max(1, viewportHeight ?? terminalHeight - 6);
+  const storeVersion = store.getSnapshot();
 
   const renderLines = React.useMemo(
-    () => buildRenderLines(store, terminalWidth),
-    [
-      store.blocks,
-      store.focusedThinkingIndex,
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      store.blocks
-        .map((b) => b.content + (b.isStreaming ? "(stream)" : ""))
-        .join(""),
-    ],
+    () => buildRenderLines(store, terminalWidth, cacheRef.current!),
+    [store, storeVersion, terminalWidth],
   );
 
   if (soleHero) {
@@ -269,14 +313,6 @@ export const MessageView: React.FC<MessageViewProps> = ({
   }
 
   const totalLines = renderLines.length;
-  // scrollOffset can exceed the scrollable range (e.g. after new content
-  // shrinks totalLines, or a fast wheel/key burst overshoots the top).
-  // Clamping here — rather than in message-store's scrollUp/scrollPageUp,
-  // which don't know the current viewport height — keeps this the single
-  // place that reconciles offset against the live render. Unclamped, a
-  // large scrollOffset drives visibleEnd negative and Array.slice's
-  // negative-end semantics (offset from the *end* of the array) silently
-  // eat lines off the bottom of the window instead of clamping at the top.
   const maxScrollOffset = Math.max(0, totalLines - viewHeight);
   const clampedScrollOffset = Math.min(scrollOffset, maxScrollOffset);
   const visibleEnd = totalLines - clampedScrollOffset;
@@ -289,21 +325,21 @@ export const MessageView: React.FC<MessageViewProps> = ({
 
   return (
     <Box flexDirection="column" flexGrow={1} paddingLeft={1} paddingRight={1}>
-      {visibleLines.map((line) =>
-        line.segments ? (
-          <Text key={line.key} dimColor={line.dim}>
-            {line.segments.map((seg, si) => (
-              <Text key={si} color={seg.color}>
-                {seg.text}
-              </Text>
-            ))}
-          </Text>
-        ) : (
-          <Text key={line.key} color={line.color} dimColor={line.dim}>
-            {line.text}
-          </Text>
-        ),
-      )}
+      {visibleLines.map((line) => (
+        <Text key={line.key} dimColor={Boolean(line.dim)}>
+          {line.segments.map((seg, si) => (
+            <Text
+              key={si}
+              color={seg.color ?? TEXT}
+              bold={Boolean(seg.bold)}
+              italic={Boolean(seg.italic)}
+              dimColor={Boolean(seg.dim)}
+            >
+              {seg.text}
+            </Text>
+          ))}
+        </Text>
+      ))}
     </Box>
   );
 };

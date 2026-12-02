@@ -1266,7 +1266,11 @@ export const DyeApp: React.FC<DyeAppProps> = ({
         flexDirection="column"
         backgroundColor={THEME.bg}
       >
-        <TopBar subtitle={store.subtitle} glitchSeed={store.glitchSeed} />
+        <TopBar
+          subtitle={store.subtitle}
+          glitchSeed={store.glitchSeed}
+          terminalWidth={termWidth}
+        />
         <Box
           ref={messageAreaRef}
           flexGrow={1}

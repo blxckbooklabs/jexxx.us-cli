@@ -70,6 +70,7 @@ import { openExternalEditor } from "./external-editor.js";
 import type { DyeActionCallbacks } from "./dye/dye-types.js";
 import type { PickerItemDef } from "./dye/dye-types.js";
 import { createDyeTui } from "./dye/dye-adapter.js";
+import { applyTuiStory, type TuiStoryName } from "./dye/story-mode.js";
 
 export interface TerminalChatOptions {
   providerLabel?: string;
@@ -1097,7 +1098,10 @@ export async function startTerminalChat(
     options.providerLabel ?? `${activeConfig.provider}/${activeConfig.model}`,
   );
 
-  if (options.resume && session.messages.length > 0) {
+  const storyEnv = process.env.JEXXXUS_TUI_STORY?.trim() as TuiStoryName | undefined;
+  if (storyEnv) {
+    applyTuiStory(tui.store, storyEnv);
+  } else if (options.resume && session.messages.length > 0) {
     tui.messageBox.replaySession(session);
     tui.messageBox.appendSystem(
       `Resumed autosave (${session.messages.length} messages, ${session.conversationHistory.length} history turns).`,

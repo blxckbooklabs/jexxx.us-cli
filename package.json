@@ -1,6 +1,6 @@
 {
   "name": "@jexxxus/cli",
-  "version": "1.3.4",
+  "version": "1.4.0",
   "description": "The native CLI agent tool for JEXXXUS",
   "publishConfig": {
     "access": "public"
@@ -34,7 +34,7 @@
     "build": "tsc && node -e \"const fs=require('fs'),f='dist/index.js';const s=fs.readFileSync(f,'utf8');if(!s.startsWith('#!/usr/bin/env node')){fs.writeFileSync(f,'#!/usr/bin/env node\\n'+s)};fs.chmodSync(f,0o755)\"",
     "prepare": "npm run build",
     "start": "ts-node src/index.ts",
-    "test": "npm run build && node --test dist/__tests__/*.test.js",
+    "test": "npm run build && FORCE_COLOR=3 node --test dist/__tests__/*.test.js",
     "smoke:rls": "npm run build && node dist/scripts/rls-smoke-test.js",
     "postinstall": "patch-package"
   },
@@ -72,6 +72,7 @@
     "@types/node": "^25.9.2",
     "@types/react": "^19.2.17",
     "@types/react-reconciler": "^0.33.0",
+    "@xterm/headless": "^6.0.0",
     "patch-package": "^8.0.1",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3"
