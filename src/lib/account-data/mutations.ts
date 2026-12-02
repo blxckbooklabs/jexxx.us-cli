@@ -259,6 +259,96 @@ export async function updateContact(
   };
 }
 
+export interface UpdateContactContextResult {
+  ok: boolean;
+  contactId?: string;
+  contactName?: string;
+  message: string;
+}
+
+/**
+ * Append or replace Markdown context in a contact's BLXCKBOOK Context Vault
+ * (`api.contacts.notes`, which auto-syncs to NXT `public.vessels.personal_notes`
+ * via the shared Postgres trigger). Works for both on-platform Clerk contacts
+ * and off-platform contacts.
+ */
+export async function updateContactContext(
+  session: AuthenticatedAccountSession,
+  contactName: string,
+  markdown: string,
+  options?: {
+    mode?: "append" | "replace";
+    sectionHeading?: string;
+  },
+): Promise<UpdateContactContextResult> {
+  const cleanMarkdown = markdown.trim();
+  if (!cleanMarkdown) {
+    return { ok: false, message: "Context markdown cannot be empty." };
+  }
+
+  let vault;
+  try {
+    vault = resolveVaultClient(session, "blxckbook");
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+
+  const { data: rows, error: findError } = await vault.client
+    .from("contacts")
+    .select("id, name, notes, linked_ecosystem_id")
+    .eq("user_id", vault.effectiveUserId);
+
+  if (findError) {
+    return { ok: false, message: `Lookup failed: ${findError.message}` };
+  }
+
+  const match = fuzzyMatchContact(
+    (rows ?? []) as { id: string; name: string; notes?: string | null; linked_ecosystem_id?: string | null }[],
+    contactName,
+  );
+  if (!match) {
+    return {
+      ok: false,
+      message: `No contact matching "${contactName}" found in BLXCKBOOK. Use add_contact first if they are new.`,
+    };
+  }
+
+  const mode = options?.mode ?? "append";
+  const existing = (match.notes ?? "").trim();
+  let nextNotes: string;
+
+  if (mode === "replace") {
+    nextNotes = cleanMarkdown;
+  } else {
+    const today = new Date().toISOString().slice(0, 10);
+    const heading = (options?.sectionHeading ?? "BLXCKCHAT Context").trim();
+    const block = `### ${heading} (${today})\n${cleanMarkdown}`;
+    nextNotes = existing ? `${existing}\n\n${block}` : `# ${match.name} — Context Vault\n\n${block}`;
+  }
+
+  const { error: updateError } = await vault.client
+    .from("contacts")
+    .update({ notes: nextNotes })
+    .eq("id", match.id)
+    .eq("user_id", vault.effectiveUserId);
+
+  if (updateError) {
+    return { ok: false, message: `Failed to save contact context: ${updateError.message}` };
+  }
+
+  const contactUrl = `https://dxsh.blxckbook.jexxx.us/#contacts/${match.id}`;
+  const kindLabel = match.linked_ecosystem_id ? "on-platform connection" : "off-platform contact";
+  return {
+    ok: true,
+    contactId: match.id,
+    contactName: match.name,
+    message:
+      `${mode === "replace" ? "Replaced" : "Appended"} Markdown Context Vault for "${match.name}" ` +
+      `(${kindLabel}; synced to BLXCKBOOK, NXT, and simulated chat memory).\n` +
+      `Open dossier: ${contactUrl}`,
+  };
+}
+
 export interface AddJournalEntryResult {
   ok: boolean;
   message: string;

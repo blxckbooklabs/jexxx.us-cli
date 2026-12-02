@@ -12,6 +12,7 @@ import { shellTool } from "./shell-tool.js";
 import {
   addContactTool,
   updateContactTool,
+  updateContactContextTool,
   deleteContactTool,
   addJournalEntryTool,
   updateJournalEntryTool,
@@ -70,6 +71,7 @@ export function buildToolRegistry(
       accountQueryTool,
       addContactTool,
       updateContactTool,
+      updateContactContextTool,
       deleteContactTool,
       addJournalEntryTool,
       updateJournalEntryTool,
