@@ -12,7 +12,7 @@ const CACHE_DIR = path.join(os.homedir(), ".jexxxus");
 const CACHE_FILE = path.join(CACHE_DIR, "update-check.json");
 
 const REPO_SLUG = "blxckbooklabs/jexxx.us-cli";
-const GIT_INSTALL_SPEC = `git+https://github.com/${REPO_SLUG}.git`;
+const NPM_PACKAGE = "@jexxxus/cli";
 const CHECK_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const FETCH_TIMEOUT_MS = 3_000;
 
@@ -90,8 +90,27 @@ export function clearUpdateCache(): void {
   }
 }
 
-async function fetchLatestVersionFromGitHub(): Promise<{ version: string; releaseUrl: string } | null> {
-  // 1. Try GitHub latest release first
+async function fetchLatestVersionFromRegistry(): Promise<{ version: string; releaseUrl: string } | null> {
+  // 1. Try npm registry first (fastest, no GitHub API rate limits)
+  try {
+    const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(NPM_PACKAGE)}/latest`, {
+      headers: { Accept: "application/json", "User-Agent": "jexxxus-cli-updater" },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { version?: string };
+      if (data.version) {
+        return {
+          version: data.version.trim(),
+          releaseUrl: `https://www.npmjs.com/package/${NPM_PACKAGE}`,
+        };
+      }
+    }
+  } catch {
+    // fall through to GitHub
+  }
+
+  // 2. Try GitHub latest release
   try {
     const res = await fetch(`https://api.github.com/repos/${REPO_SLUG}/releases/latest`, {
       headers: {
@@ -161,7 +180,7 @@ export async function checkForUpdate(options?: { force?: boolean }): Promise<Upd
     }
   }
 
-  const remote = await fetchLatestVersionFromGitHub();
+  const remote = await fetchLatestVersionFromRegistry();
   const result: UpdateCheckResult = {
     currentVersion,
     latestVersion: remote?.version ?? null,
@@ -257,11 +276,11 @@ export async function runSelfUpdate(options?: {
       }
     }
   } else {
-    const res = spawnSync("npm", ["install", "-g", GIT_INSTALL_SPEC], {
+    const res = spawnSync("npm", ["install", "-g", `${NPM_PACKAGE}@latest`], {
       stdio: "inherit",
     });
     if (res.status !== 0) {
-      throw new Error(`Global update failed. Try manually: npm install -g ${GIT_INSTALL_SPEC}`);
+      throw new Error(`Global update failed. Try manually: npm install -g ${NPM_PACKAGE}@latest`);
     }
   }
 

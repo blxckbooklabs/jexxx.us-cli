@@ -5,14 +5,14 @@
 End users **never** need a `.env` file or any Supabase/Clerk keys. All personal vault reads and writes authenticate through **`https://api.jexxx.us`** using your own JEXXXUS account session.
 
 ```bash
-# 1. Install globally directly from GitHub (builds automatically)
-npm install -g git+https://github.com/blxckbooklabs/jexxx.us-cli.git
+# 1. Install globally from npm (or run directly with `npx @jexxxus/cli`)
+npm install -g @jexxxus/cli
 
 # 2. Sign in with your JEXXXUS account (browser device flow via secure.jexxx.us)
 jexxxus auth login
 
-# 3. Configure your AI model (Anthropic, OpenAI, or local Ollama) and launch BLXCKCHAT
-jexxxus blxckchat configure
+# 3. Connect your AI model (Anthropic, OpenAI, xAI, Gemini, or local Ollama) and launch BLXCKCHAT
+jexxxus connect
 jexxxus
 ```
 
