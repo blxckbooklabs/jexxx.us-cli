@@ -18,6 +18,7 @@ import {
   deleteJournalEntryTool,
   manageContactEventTool,
   manageDateInviteTool,
+  addTimelineEventTool,
   managePlaylistTool,
   exportVaultTool,
   syncExportFileTool,
@@ -31,6 +32,8 @@ import {
   listNotificationsTool,
   connectContactBackTool,
   getRelationshipStatusTool,
+  markNotificationsReadTool,
+  getPointLedgerTool,
 } from "./connection-tools.js";
 
 export interface BuildToolRegistryOptions {
@@ -73,12 +76,15 @@ export function buildToolRegistry(
       deleteJournalEntryTool,
       manageContactEventTool,
       manageDateInviteTool,
+      addTimelineEventTool,
       managePlaylistTool,
       exportVaultTool,
       syncExportFileTool,
       listNotificationsTool,
       connectContactBackTool,
       getRelationshipStatusTool,
+      markNotificationsReadTool,
+      getPointLedgerTool,
     );
   }
 

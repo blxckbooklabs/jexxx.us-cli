@@ -30,6 +30,7 @@ import {
   deleteContactEvent,
   sendDateInvite,
   respondToDateInvite,
+  addTimelineEvent,
   managePlaylist,
   syncBlxckbookExport,
 } from "../../account-data/mutations.js";
@@ -288,6 +289,11 @@ export const updateJournalEntryTool: BlxckchatTool = {
       title: { type: "string", description: "New title (omit to leave unchanged)" },
       content: { type: "string", description: "New content (omit to leave unchanged)" },
       tags: { type: "array", items: { type: "string" }, description: "New tags (omit to leave unchanged)" },
+      linkedContactNames: {
+        type: "array",
+        items: { type: "string" },
+        description: "Optional replacement list of linked contact names (fuzzy-matched)",
+      },
     },
     required: ["entryIdOrTitle"],
   },
@@ -302,12 +308,62 @@ export const updateJournalEntryTool: BlxckchatTool = {
       return executeToolViaApi(resolved.session, "update_journal_entry", args, true);
     }
 
-    const updates: { title?: string; content?: string; tags?: string[] } = {};
+    const updates: {
+      title?: string;
+      content?: string;
+      tags?: string[];
+      linkedContactNames?: string[];
+    } = {};
     if (typeof args.title === "string") updates.title = args.title;
     if (typeof args.content === "string") updates.content = args.content;
     if (Array.isArray(args.tags)) updates.tags = args.tags as string[];
+    if (Array.isArray(args.linkedContactNames)) {
+      updates.linkedContactNames = args.linkedContactNames.filter(
+        (x): x is string => typeof x === "string",
+      );
+    }
 
     const result = await updateJournalEntry(resolved.session, entryIdOrTitle, updates);
+    return result.message;
+  },
+};
+
+export const addTimelineEventTool: BlxckchatTool = {
+  name: "add_timeline_event",
+  description:
+    "Add a non-date BLXCKBOOK timeline event or milestone (api.timeline_events), optionally " +
+    "linked to a contact by name. Returns a clickable BLXCKBOOK Timeline link. Requires /auth login.",
+  parameters: {
+    type: "object",
+    properties: {
+      title: { type: "string", description: "Milestone or timeline event title" },
+      kind: { type: "string", description: "Event kind (default: milestone)" },
+      happensAt: { type: "string", description: "ISO timestamp (defaults to now)" },
+      contactName: { type: "string", description: "Optional contact name to link" },
+    },
+    required: ["title"],
+  },
+  requiresConfirmation: true,
+  async execute(args: Record<string, unknown>): Promise<string> {
+    const title = String(args.title ?? "").trim();
+    if (!title) return "Error: title is required.";
+
+    const resolved = await resolveAuthenticatedAccountSession();
+    if (!resolved.ok) return `Error: ${resolved.message}`;
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "add_timeline_event", args, true);
+    }
+
+    const fields: {
+      title: string;
+      kind?: string;
+      happensAt?: string;
+      contactName?: string;
+    } = { title };
+    if (typeof args.kind === "string") fields.kind = args.kind;
+    if (typeof args.happensAt === "string") fields.happensAt = args.happensAt;
+    if (typeof args.contactName === "string") fields.contactName = args.contactName;
+    const result = await addTimelineEvent(resolved.session, fields);
     return result.message;
   },
 };
