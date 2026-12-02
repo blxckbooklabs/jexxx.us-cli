@@ -8,6 +8,7 @@ import {
 import {
   executeToolViaApi,
   getJexxxusApiBaseUrl,
+  syncBlxckbookExportViaApi,
 } from "../../account-data/jexxxus-api-client.js";
 
 /**
@@ -533,6 +534,10 @@ export const syncExportFileTool: BlxckchatTool = {
       .blxckbook;
     if (!blxckbook) {
       return 'Error: expected a { "blxckbook": { "contacts": [...], "journal_entries": [...] } } shape.';
+    }
+
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return syncBlxckbookExportViaApi(resolved.session, blxckbook);
     }
 
     const summary = await syncBlxckbookExport(

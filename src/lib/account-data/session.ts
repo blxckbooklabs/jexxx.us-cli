@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "async_hooks";
 import {
   ensureValidToken,
   loadCredentials,
@@ -44,6 +45,25 @@ export type AccountSessionResult =
   | { ok: false; reason: AccountSessionFailure; message: string };
 
 /**
+ * Concurrency-safe per-request session storage (used by JEXXXUS | API so
+ * concurrent requests from different Clerk users never clobber each other).
+ */
+const accountSessionStorage = new AsyncLocalStorage<
+  () => Promise<AccountSessionResult>
+>();
+
+/**
+ * Run an async callback with a request-scoped account session resolver.
+ * Preferred over setAccountSessionResolver() in multi-tenant servers.
+ */
+export function runWithAccountSession<T>(
+  resolver: () => Promise<AccountSessionResult>,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return accountSessionStorage.run(resolver, fn);
+}
+
+/**
  * Optional host override (e.g. blxckchat.jexxx.us Clerk cookie session).
  * When set, resolveAuthenticatedAccountSession() delegates here instead of ~/.jexxxus creds.
  */
@@ -60,6 +80,10 @@ export function setAccountSessionResolver(
  * Resolve a signed-in user's RLS-scoped Supabase clients for both dashboards.
  */
 export async function resolveAuthenticatedAccountSession(): Promise<AccountSessionResult> {
+  const scopedResolver = accountSessionStorage.getStore();
+  if (scopedResolver) {
+    return scopedResolver();
+  }
   if (accountSessionResolverOverride) {
     return accountSessionResolverOverride();
   }

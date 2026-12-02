@@ -92,15 +92,44 @@ async function launchBlxckchat(
   prompt: string | undefined,
   options: BlxckchatInvocationOptions,
 ): Promise<void> {
-  const storedConfig = resolveStartupProvider(options.provider);
+  let storedConfig = resolveStartupProvider(options.provider);
 
   if (!storedConfig) {
-    console.error(
-      chalk.red(
-        "[ERROR] No BLXCKCHAT provider configured yet. Run 'jexxxus blxckchat configure' first."
-      )
-    );
-    process.exit(1);
+    // Interactive first-run onboarding wizard (zero .env required)
+    if (!prompt && process.stdin.isTTY && process.stdout.isTTY) {
+      printBanner();
+      console.log(chalk.cyan("Welcome to JEXXXUS CLI — First-Run Setup\n"));
+      if (!loadCredentials({ quiet: true })) {
+        const wantLogin = await promptYesNo(
+          "Sign in to your JEXXXUS account now (browser login via secure.jexxx.us)?",
+        );
+        if (wantLogin) {
+          try {
+            const creds = await runInteractiveDeviceLogin();
+            saveCredentials(creds);
+            console.log(chalk.green(`✓ Signed in as ${creds.email || creds.userId}\n`));
+          } catch (err) {
+            console.log(
+              chalk.yellow(
+                `Skipped sign-in (${err instanceof Error ? err.message : "cancelled"}). You can run 'jexxxus auth login' anytime.\n`,
+              ),
+            );
+          }
+        }
+      }
+      console.log(chalk.dim("Next, connect your AI model provider (Anthropic, OpenAI, or local Ollama):\n"));
+      await runConfigureFlow();
+      storedConfig = resolveStartupProvider(options.provider);
+    }
+
+    if (!storedConfig) {
+      console.error(
+        chalk.red(
+          "[ERROR] No BLXCKCHAT provider configured yet. Run 'jexxxus blxckchat configure' first."
+        )
+      );
+      process.exit(1);
+    }
   }
 
   const provider = resolveProvider(storedConfig);

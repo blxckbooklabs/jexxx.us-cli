@@ -178,3 +178,25 @@ export async function executeToolViaApi(
   if (typeof payload.message === "string") return payload.message;
   return JSON.stringify(payload, null, 2);
 }
+
+/**
+ * Sync a local BLXCKBOOK export payload through JEXXXUS | API (`POST /api/v1/account/sync`)
+ * using only the user's Clerk Bearer JWT (zero local Supabase keys).
+ */
+export async function syncBlxckbookExportViaApi(
+  session: AuthenticatedAccountSession,
+  blxckbook: { contacts?: unknown[]; journal_entries?: unknown[] },
+): Promise<string> {
+  const payload = await accountApiFetch<{
+    ok?: boolean;
+    summary?: string;
+    message?: string;
+  }>(session, "/api/v1/account/sync", {
+    method: "POST",
+    body: JSON.stringify({ blxckbook }),
+  });
+
+  if (typeof payload.summary === "string") return payload.summary;
+  if (typeof payload.message === "string") return payload.message;
+  return JSON.stringify(payload, null, 2);
+}

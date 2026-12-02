@@ -1,6 +1,6 @@
 {
   "name": "jexxx.us-cli",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "The native CLI agent tool for JEXXXUS",
   "main": "dist/index.js",
   "type": "module",
