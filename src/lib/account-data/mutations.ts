@@ -436,6 +436,27 @@ export interface ContactEventMutationResult {
   eventId?: string;
 }
 
+function formatIsoDateOnly(eventDate: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(eventDate.trim());
+  if (m && m[1]) return m[1];
+  const parsed = new Date(eventDate);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toISOString().slice(0, 10);
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function buildEventDashboardLinks(eventDate: string): {
+  calendarUrl: string;
+  timelineUrl: string;
+} {
+  const dateOnly = formatIsoDateOnly(eventDate);
+  return {
+    calendarUrl: `https://dxsh.nxt.jexxx.us/dates?layout=calendar&date=${dateOnly}`,
+    timelineUrl: "https://dxsh.blxckbook.jexxx.us/#timeline",
+  };
+}
+
 /**
  * Create an NXT contact_events row (a logged date/event), linked to a
  * vessel by name. Column names verified live against a real (throwaway
@@ -448,25 +469,35 @@ export interface ContactEventMutationResult {
 export async function addContactEvent(
   session: AuthenticatedAccountSession,
   contactName: string,
-  fields: { title: string; eventDate: string; eventType?: string; location?: string; notes?: string },
+  fields: {
+    title: string;
+    eventDate: string;
+    eventType?: string;
+    location?: string;
+    notes?: string;
+    sendInvite?: boolean;
+  },
 ): Promise<ContactEventMutationResult> {
   const vault = resolveVaultClient(session, "nxt");
   const { data: vessels } = await vault.client
     .from("vessels")
     .select("*")
     .eq("user_id", vault.effectiveUserId);
-  const vessel = fuzzyMatchContact((vessels ?? []) as { name: string; id: string }[], contactName);
+  const vessel = fuzzyMatchContact(
+    (vessels ?? []) as { name: string; id: string; linked_ecosystem_id?: string | null }[],
+    contactName,
+  );
   if (!vessel) {
     return { ok: false, message: `No NXT contact matching "${contactName}" found.` };
   }
 
   const row: Record<string, unknown> = {
     user_id: vault.effectiveUserId,
-    vessel_id: (vessel as { id: string }).id,
+    vessel_id: vessel.id,
     title: fields.title,
     event_date: fields.eventDate,
+    event_type: fields.eventType ?? "date",
   };
-  if (fields.eventType !== undefined) row.event_type = fields.eventType;
   if (fields.location !== undefined) row.location = fields.location;
   if (fields.notes !== undefined) row.notes = fields.notes;
 
@@ -479,10 +510,166 @@ export async function addContactEvent(
   if (error || !inserted) {
     return { ok: false, message: `Failed to add event: ${error?.message ?? "unknown error"}` };
   }
+
+  const links = buildEventDashboardLinks(fields.eventDate);
+  let inviteNote = "";
+  if (fields.sendInvite && vessel.linked_ecosystem_id) {
+    const { error: inviteErr } = await vault.client.from("event_invites").insert({
+      organizer_user_id: vault.effectiveUserId,
+      invitee_user_id: vessel.linked_ecosystem_id,
+      organizer_name: "Someone on JEXXXUS",
+      organizer_avatar_url: null,
+      title: fields.title,
+      event_date: fields.eventDate,
+      event_type: fields.eventType ?? "date",
+      location: fields.location ?? null,
+      notes: fields.notes ?? null,
+    });
+    inviteNote = inviteErr
+      ? `\nNote: Could not send mutual invite (${inviteErr.message}).`
+      : `\nMutual date invitation sent to ${vessel.name} (+5 Relationship Points).`;
+  } else if (fields.sendInvite && !vessel.linked_ecosystem_id) {
+    inviteNote = `\nNote: ${vessel.name} is not linked to a JEXXXUS member account yet, so the date was logged privately on your calendar.`;
+  }
+
   return {
     ok: true,
-    message: `Added event "${fields.title}" for "${contactName}".`,
+    message:
+      `Added event "${fields.title}" with ${vessel.name} on ${formatIsoDateOnly(fields.eventDate)} (id: ${inserted.id}).` +
+      inviteNote +
+      `\n- Open in NXT Calendar: ${links.calendarUrl}` +
+      `\n- Open in BLXCKBOOK Timeline: ${links.timelineUrl}`,
     eventId: inserted.id as string,
+  };
+}
+
+/**
+ * Send a mutual date invite to a Clerk-linked contact AND log the organizer's
+ * own contact_events row so both parties see the shared experience.
+ */
+export async function sendDateInvite(
+  session: AuthenticatedAccountSession,
+  contactName: string,
+  fields: {
+    title: string;
+    eventDate: string;
+    eventType?: string;
+    location?: string;
+    notes?: string;
+  },
+): Promise<ContactEventMutationResult> {
+  return addContactEvent(session, contactName, { ...fields, sendInvite: true });
+}
+
+/**
+ * Accept or decline a pending mutual date invite (public.event_invites).
+ * On accept: finds/creates linked vessel, logs contact_events (which mirrors to
+ * api.timeline_events), marks invite accepted (+10 pts), and restores any
+ * archived relationship tier.
+ */
+export async function respondToDateInvite(
+  session: AuthenticatedAccountSession,
+  inviteId: string,
+  accept: boolean,
+): Promise<ContactEventMutationResult> {
+  const vault = resolveVaultClient(session, "nxt");
+  const { data: invite, error: fetchErr } = await vault.client
+    .from("event_invites")
+    .select("*")
+    .eq("id", inviteId)
+    .eq("invitee_user_id", vault.effectiveUserId)
+    .maybeSingle();
+
+  if (fetchErr || !invite) {
+    return {
+      ok: false,
+      message: `No pending date invite matching "${inviteId}" found for your account.`,
+    };
+  }
+
+  if (!accept) {
+    const { error } = await vault.client
+      .from("event_invites")
+      .update({ status: "declined", updated_at: new Date().toISOString() })
+      .eq("id", inviteId);
+    if (error) {
+      return { ok: false, message: `Failed to decline invite: ${error.message}` };
+    }
+    return {
+      ok: true,
+      message: `Declined date invitation "${invite.title}" from ${invite.organizer_name}.`,
+    };
+  }
+
+  const { data: existing } = await vault.client
+    .from("vessels")
+    .select("id")
+    .eq("user_id", vault.effectiveUserId)
+    .eq("linked_ecosystem_id", invite.organizer_user_id)
+    .maybeSingle();
+
+  let vesselId = (existing as { id?: string } | null)?.id;
+  if (!vesselId) {
+    const { data: created, error: vesselErr } = await vault.client
+      .from("vessels")
+      .insert({
+        user_id: vault.effectiveUserId,
+        name: invite.organizer_name,
+        avatar_url: invite.organizer_avatar_url ?? null,
+        linked_ecosystem_id: invite.organizer_user_id,
+      })
+      .select("id")
+      .single();
+    if (vesselErr || !created) {
+      return {
+        ok: false,
+        message: `Failed to link organizer contact: ${vesselErr?.message ?? "unknown error"}`,
+      };
+    }
+    vesselId = created.id as string;
+    await vault.client.rpc("record_contact_added", {
+      p_contact_user_id: invite.organizer_user_id,
+    });
+  }
+
+  const { data: insertedEvent, error: eventErr } = await vault.client
+    .from("contact_events")
+    .insert({
+      user_id: vault.effectiveUserId,
+      vessel_id: vesselId,
+      event_date: invite.event_date,
+      event_type: invite.event_type ?? "date",
+      title: invite.title,
+      location: invite.location ?? null,
+      notes: invite.notes ?? null,
+    })
+    .select("id")
+    .single();
+  if (eventErr) {
+    return { ok: false, message: `Failed to log accepted date: ${eventErr.message}` };
+  }
+
+  const { error: statusErr } = await vault.client
+    .from("event_invites")
+    .update({ status: "accepted", updated_at: new Date().toISOString() })
+    .eq("id", inviteId);
+  if (statusErr) {
+    return { ok: false, message: `Failed to mark invite accepted: ${statusErr.message}` };
+  }
+
+  await vault.client.rpc("restore_relationship", {
+    p_contact_user_id: invite.organizer_user_id,
+  });
+
+  const links = buildEventDashboardLinks(String(invite.event_date));
+  const eventId = typeof insertedEvent?.id === "string" ? insertedEvent.id : undefined;
+  return {
+    ok: true,
+    ...(eventId ? { eventId } : {}),
+    message:
+      `Accepted date invitation "${invite.title}" from ${invite.organizer_name} (+10 Relationship Points) and added to your calendar.` +
+      `\n- Open in NXT Calendar: ${links.calendarUrl}` +
+      `\n- Open in BLXCKBOOK Timeline: ${links.timelineUrl}`,
   };
 }
 

@@ -303,11 +303,13 @@ export async function runSelfUpdate(options?: {
   console.log(chalk.cyan("Updating JEXXXUS CLI..."));
 
   if (info.installMethod === "homebrew") {
+    // Refresh tap metadata first so newly pushed Formula/jexxxus.rb versions are seen immediately
+    spawnSync("brew", ["update"], { stdio: "inherit" });
     const res = spawnSync("brew", ["upgrade", "blxckbooklabs/tap/jexxxus"], {
       stdio: "inherit",
     });
     if (res.status !== 0) {
-      throw new Error("Homebrew update failed. Try manually: brew upgrade blxckbooklabs/tap/jexxxus");
+      throw new Error("Homebrew update failed. Try manually: brew update && brew upgrade blxckbooklabs/tap/jexxxus");
     }
   } else if (info.installMethod === "git-clone") {
     const steps: Array<[string, string[]]> = [
