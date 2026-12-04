@@ -37,6 +37,13 @@ import {
   markNotificationsReadTool,
   getPointLedgerTool,
 } from "./connection-tools.js";
+import {
+  getContactMessageHistoryTool,
+  sendContactMessageTool,
+  getVaultAssetDetailsTool,
+  listFeedPostsCliTool,
+  manageOwnFeedPostCliTool,
+} from "./blxckbook-social-tools.js";
 
 export interface BuildToolRegistryOptions {
   allowShell?: boolean;
@@ -89,6 +96,11 @@ export function buildToolRegistry(
       getRelationshipStatusTool,
       markNotificationsReadTool,
       getPointLedgerTool,
+      getContactMessageHistoryTool,
+      sendContactMessageTool,
+      getVaultAssetDetailsTool,
+      listFeedPostsCliTool,
+      manageOwnFeedPostCliTool,
     );
   }
 
