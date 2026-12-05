@@ -229,10 +229,13 @@ export function createDeviceLoginOverlay(
       browserOpened = true;
       updateView(pollStatus);
 
-      dotTimer = setInterval(() => {
-        dots = (dots + 1) % 4;
-        updateView(`Waiting for authorization${".".repeat(dots)}`);
-      }, 600);
+      // The animated dots need a terminal. In a log or a pipe, the status line is printed once instead.
+      if (process.stdout.isTTY) {
+        dotTimer = setInterval(() => {
+          dots = (dots + 1) % 4;
+          updateView(`Waiting for authorization${".".repeat(dots)}`);
+        }, 600);
+      }
 
       try {
         const creds = await Promise.race([

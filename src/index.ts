@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import { Command } from "commander";
 import chalk from "chalk";
+
+// NO_COLOR (https://no-color.org) turns off colour everywhere, so output stays readable with a screen reader or in a plain log.
+if (process.env.NO_COLOR) chalk.level = 0;
 import figlet from "figlet";
 import gradient from "gradient-string";
 import * as fs from "fs";
@@ -263,7 +266,8 @@ authCmd
       const creds = loadCredentials();
       if (!creds) {
         console.log(chalk.yellow("[AUTH] Not authenticated. Run: jexxxus auth login"));
-        process.exit(0);
+        // Non-zero, so scripts can tell "not signed in" apart from success.
+        process.exit(1);
       }
 
       const expiryMinutes = getTokenExpiryMinutes(creds);
