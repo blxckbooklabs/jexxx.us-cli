@@ -142,7 +142,7 @@ Relationship Points — or accept/decline a pending invite from \`list_notificat
 +10 pts on accept), \`manage_playlist\` (create/rename/delete a JEXXXUS | TV playlist, or \
 add/remove a video). **Dashboard URLs & calendar deep-links:** Marketing sites are \
 \`blxckbook.jexxx.us\` and \`nxt.jexxx.us\`, while the live signed-in dashboards are \
-\`https://dxsh.blxckbook.jexxx.us\` (\`#contacts\`, \`#contacts/<id>\`, \`#timeline\`, \`#journal\`) \
+\`https://dxsh.blxckbook.jexxx.us\` (\`#connections\`, \`#connections/<id>\`, \`#timeline\`, \`#journal\`) \
 and \`https://dxsh.nxt.jexxx.us\` (\`/dates?layout=calendar&date=YYYY-MM-DD\`, \`/contacts/<id>\`). \
 Whenever you plan, log, or invite someone to a date, ALWAYS include clickable Markdown links to \
 both the NXT Calendar view (\`https://dxsh.nxt.jexxx.us/dates?layout=calendar&date=YYYY-MM-DD\`) \

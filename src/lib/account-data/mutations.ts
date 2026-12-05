@@ -346,7 +346,7 @@ export async function updateContactContext(
     return { ok: false, message: `Failed to save contact context: ${updateError.message}` };
   }
 
-  const contactUrl = `https://dxsh.blxckbook.jexxx.us/#contacts/${match.id}`;
+  const contactUrl = `https://dxsh.blxckbook.jexxx.us/#connections/${match.id}`;
   const kindLabel = match.linked_ecosystem_id ? "on-platform connection" : "off-platform contact";
   return {
     ok: true,
@@ -444,7 +444,7 @@ export async function uploadContactMarkdownFile(
     message:
       `Saved Markdown file "${cleanTitle}" (${wordCount} words${options?.isPinned ? ", pinned" : ""}) ` +
       `to ${match.name}'s Vault.\n` +
-      `BLXCKBOOK: https://dxsh.blxckbook.jexxx.us/#contacts/${match.id}\n` +
+      `BLXCKBOOK: https://dxsh.blxckbook.jexxx.us/#connections/${match.id}\n` +
       `NXT: https://dxsh.nxt.jexxx.us/contacts/${match.id}`,
   };
 }
