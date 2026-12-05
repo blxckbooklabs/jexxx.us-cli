@@ -294,7 +294,8 @@ authCmd
 authCmd
   .command("logout")
   .description("Revoke CLI authentication (delete stored credentials)")
-  .action(async () => {
+  .option("-y, --yes", "Skip the confirmation prompt (for scripts)")
+  .action(async (opts: { yes?: boolean }) => {
     try {
       const creds = loadCredentials();
       if (!creds) {
@@ -302,9 +303,18 @@ authCmd
         process.exit(0);
       }
 
-      const confirmed = await promptYesNo(
-        chalk.yellow("Revoke authentication and delete stored credentials?")
-      );
+      if (!opts.yes && !process.stdin.isTTY) {
+        console.error(
+          chalk.red("[ERROR] Cannot ask for confirmation without a terminal. Re-run with --yes to skip the prompt.")
+        );
+        process.exit(1);
+      }
+
+      const confirmed =
+        opts.yes ||
+        (await promptYesNo(
+          chalk.yellow("Revoke authentication and delete stored credentials?")
+        ));
       if (!confirmed) {
         console.log(chalk.dim("Cancelled."));
         process.exit(0);

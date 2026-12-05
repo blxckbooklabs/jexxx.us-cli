@@ -545,15 +545,24 @@ export function logDebug(message: string): void {
  * Interactive readline prompt for y/n confirmation
  */
 export async function promptYesNo(question: string): Promise<boolean> {
+  // Without a terminal there is nobody to answer, and waiting would hang. Answer "no", and say why.
+  if (!process.stdin.isTTY) {
+    console.log(`${question}\nThis needs a terminal to confirm, so the answer is no.`);
+    return false;
+  }
+
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
   });
 
   return new Promise((resolve) => {
+    // Ctrl+D or a closed input counts as "no".
+    rl.on("close", () => resolve(false));
     rl.question(chalk.cyan(`${question} (y/N): `), (answer) => {
       rl.close();
-      resolve(answer.toLowerCase() === "y");
+      const normalized = answer.trim().toLowerCase();
+      resolve(normalized === "y" || normalized === "yes");
     });
   });
 }
