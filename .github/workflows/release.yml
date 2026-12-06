@@ -44,7 +44,12 @@ jobs:
             echo "NPM_TOKEN not configured; skipping npm publish."
             exit 0
           fi
+          VERSION="${GITHUB_REF_NAME#v}"
           npm publish --access public
+          # Some tokens publish the version but leave dist-tag `latest` stuck.
+          # Force-promote so `npm i -g @jexxxus/cli` and `jexxxus update` agree.
+          npm dist-tag add "@jexxxus/cli@${VERSION}" latest || true
+          npm view "@jexxxus/cli" version || true
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_JEXXXUS_CLI }}
 

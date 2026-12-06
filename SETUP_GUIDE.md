@@ -30,6 +30,9 @@ jexxxus update
 
 # Check version status without installing
 jexxxus update --check
+
+# Pin a specific release if npm `latest` lags (example)
+npm install -g @jexxxus/cli@1.6.10
 ```
 
 Set `JEXXXUS_NO_UPDATE_CHECK=1` to disable automatic background update checks.

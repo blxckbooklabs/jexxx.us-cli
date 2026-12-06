@@ -132,27 +132,25 @@ export function clearPendingUpdate(): void {
   }
 }
 
-async function fetchLatestVersionFromRegistry(): Promise<{ version: string; releaseUrl: string } | null> {
-  // 1. Try npm registry first (fastest, no GitHub API rate limits)
+async function fetchNpmLatest(): Promise<{ version: string; releaseUrl: string } | null> {
   try {
     const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(NPM_PACKAGE)}/latest`, {
       headers: { Accept: "application/json", "User-Agent": "jexxxus-cli-updater" },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-    if (res.ok) {
-      const data = (await res.json()) as { version?: string };
-      if (data.version) {
-        return {
-          version: data.version.trim(),
-          releaseUrl: `https://www.npmjs.com/package/${NPM_PACKAGE}`,
-        };
-      }
-    }
+    if (!res.ok) return null;
+    const data = (await res.json()) as { version?: string };
+    if (!data.version) return null;
+    return {
+      version: data.version.trim(),
+      releaseUrl: `https://www.npmjs.com/package/${NPM_PACKAGE}`,
+    };
   } catch {
-    // fall through to GitHub
+    return null;
   }
+}
 
-  // 2. Try GitHub latest release
+async function fetchGithubLatest(): Promise<{ version: string; releaseUrl: string } | null> {
   try {
     const res = await fetch(`https://api.github.com/repos/${REPO_SLUG}/releases/latest`, {
       headers: {
@@ -161,39 +159,54 @@ async function fetchLatestVersionFromRegistry(): Promise<{ version: string; rele
       },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-    if (res.ok) {
-      const data = (await res.json()) as { tag_name?: string; html_url?: string };
-      if (data.tag_name) {
-        return {
-          version: data.tag_name.replace(/^v/i, ""),
-          releaseUrl: data.html_url || `https://github.com/${REPO_SLUG}/releases`,
-        };
-      }
-    }
+    if (!res.ok) return null;
+    const data = (await res.json()) as { tag_name?: string; html_url?: string };
+    if (!data.tag_name) return null;
+    return {
+      version: data.tag_name.replace(/^v/i, ""),
+      releaseUrl: data.html_url || `https://github.com/${REPO_SLUG}/releases`,
+    };
   } catch {
-    // fall through to package.json on main
+    return null;
   }
+}
 
-  // 2. Fallback: raw package.json on main branch (picks up version bumps pushed to GitHub immediately)
+async function fetchMainPackageJson(): Promise<{ version: string; releaseUrl: string } | null> {
   try {
     const res = await fetch(`https://raw.githubusercontent.com/${REPO_SLUG}/main/package.json`, {
       headers: { "User-Agent": "jexxxus-cli-updater" },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-    if (res.ok) {
-      const pkg = (await res.json()) as { version?: string };
-      if (pkg.version) {
-        return {
-          version: pkg.version.trim(),
-          releaseUrl: `https://github.com/${REPO_SLUG}`,
-        };
-      }
-    }
+    if (!res.ok) return null;
+    const pkg = (await res.json()) as { version?: string };
+    if (!pkg.version) return null;
+    return {
+      version: pkg.version.trim(),
+      releaseUrl: `https://github.com/${REPO_SLUG}`,
+    };
   } catch {
-    // offline or rate-limited
+    return null;
   }
+}
 
-  return null;
+/**
+ * Pick the newest version across npm `latest`, GitHub Releases, and main
+ * package.json. npm's `latest` dist-tag can lag (or stick) while tagged
+ * GitHub releases and installable versioned packages are already out —
+ * end users must still see the real newest build.
+ */
+async function fetchLatestVersionFromRegistry(): Promise<{ version: string; releaseUrl: string } | null> {
+  const candidates = (
+    await Promise.all([fetchNpmLatest(), fetchGithubLatest(), fetchMainPackageJson()])
+  ).filter((c): c is { version: string; releaseUrl: string } => Boolean(c?.version));
+
+  if (candidates.length === 0) return null;
+
+  let best = candidates[0]!;
+  for (const c of candidates.slice(1)) {
+    if (isNewerVersion(c.version, best.version)) best = c;
+  }
+  return best;
 }
 
 export async function checkForUpdate(options?: { force?: boolean }): Promise<UpdateCheckResult> {
