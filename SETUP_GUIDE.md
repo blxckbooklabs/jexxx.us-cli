@@ -2,7 +2,7 @@
 
 ## End-User Quick Start (Zero `.env` / Zero Supabase Keys)
 
-End users **never** need a `.env` file or any Supabase/Clerk keys. All personal vault reads and writes authenticate through **`https://api.jexxx.us`** using your own JEXXXUS account session.
+End users **never** need a `.env` file or any Supabase/Clerk **secret** keys. After `jexxxus auth login`, the CLI uses your Clerk session JWT with the **public** MAMAbase anon credentials baked into `@jexxxus/cli` (same values as the BLXCKBOOK / NXT web apps). Vault reads also fall back through **`https://api.jexxx.us`** when needed.
 
 ```bash
 # 1. Install globally from npm (or run directly with `npx @jexxxus/cli`)
@@ -11,10 +11,15 @@ npm install -g @jexxxus/cli
 # 2. Sign in with your JEXXXUS account (browser device flow via secure.jexxx.us)
 jexxxus auth login
 
-# 3. Connect your AI model (Anthropic, OpenAI, xAI, Gemini, or local Ollama) and launch BLXCKCHAT
+# 3. Confirm vault access (should show BLXCKBOOK / NXT / TV counts — no keys prompted)
+jexxxus auth status
+
+# 4. Connect your AI model (Anthropic, OpenAI, xAI, Gemini, or local Ollama) and launch BLXCKCHAT
 jexxxus connect
 jexxxus
 ```
+
+In BLXCKCHAT you can ask: “show my account summary”, “list my contacts”, “who am I dating”.
 
 ### Keeping JEXXXUS CLI Up to Date
 JEXXXUS CLI automatically checks GitHub for newer versions in the background (cached every 6 hours, zero startup lag) and displays an update notice when a new release is available.

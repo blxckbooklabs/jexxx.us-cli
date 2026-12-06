@@ -27,7 +27,12 @@ export const getContactMessageHistoryTool: BlxckchatTool = {
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
     const ctx = extractClient(resolved.session);
-    if (!ctx) return "Error: Direct Supabase client unavailable in API-only mode.";
+    if (!ctx) {
+      return (
+        "Error: Vault client unavailable. Sign in with /auth login — end users need no Supabase keys. " +
+        "If you just upgraded the CLI, run `jexxxus update` then retry."
+      );
+    }
     const { blxckbook, userId } = ctx;
     const limit = Math.min(80, Math.max(1, Number(args.limit) || 40));
     const contactNameQ = String(args.contactName || "").trim();
@@ -133,7 +138,12 @@ export const sendContactMessageTool: BlxckchatTool = {
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
     const ctx = extractClient(resolved.session);
-    if (!ctx) return "Error: Direct Supabase client unavailable in API-only mode.";
+    if (!ctx) {
+      return (
+        "Error: Vault client unavailable. Sign in with /auth login — end users need no Supabase keys. " +
+        "If you just upgraded the CLI, run `jexxxus update` then retry."
+      );
+    }
     const { blxckbook, userId } = ctx;
     const rawMsg = String(args.message || "").trim();
     if (!rawMsg) return "Error: message is required.";
@@ -263,7 +273,12 @@ export const getVaultAssetDetailsTool: BlxckchatTool = {
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
     const ctx = extractClient(resolved.session);
-    if (!ctx) return "Error: Direct Supabase client unavailable in API-only mode.";
+    if (!ctx) {
+      return (
+        "Error: Vault client unavailable. Sign in with /auth login — end users need no Supabase keys. " +
+        "If you just upgraded the CLI, run `jexxxus update` then retry."
+      );
+    }
     const { blxckbook, userId } = ctx;
     const titleQ = String(args.title || "").trim();
     const assetIdQ = String(args.assetId || "").trim();
@@ -321,7 +336,12 @@ export const listFeedPostsCliTool: BlxckchatTool = {
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
     const ctx = extractClient(resolved.session);
-    if (!ctx) return "Error: Direct Supabase client unavailable in API-only mode.";
+    if (!ctx) {
+      return (
+        "Error: Vault client unavailable. Sign in with /auth login — end users need no Supabase keys. " +
+        "If you just upgraded the CLI, run `jexxxus update` then retry."
+      );
+    }
     const { blxckbook, userId } = ctx;
     const includeArchived = Boolean(args.includeArchived);
     const limit = Math.min(25, Math.max(1, Number(args.limit) || 10));
@@ -354,7 +374,12 @@ export const manageOwnFeedPostCliTool: BlxckchatTool = {
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
     const ctx = extractClient(resolved.session);
-    if (!ctx) return "Error: Direct Supabase client unavailable in API-only mode.";
+    if (!ctx) {
+      return (
+        "Error: Vault client unavailable. Sign in with /auth login — end users need no Supabase keys. " +
+        "If you just upgraded the CLI, run `jexxxus update` then retry."
+      );
+    }
     const { blxckbook, userId } = ctx;
     const postId = String(args.postId || "").trim();
     const action = String(args.action || "").trim();

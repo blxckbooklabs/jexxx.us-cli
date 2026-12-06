@@ -342,6 +342,7 @@ export function formatAuthStatusLines(creds: Credentials | null): string[] {
       "JEXXXUS account: not signed in",
       "Run /auth login or: jexxxus auth login",
       "Gateway: secure.jexxx.us (device authorization)",
+      "End users need no Supabase or Clerk secret keys — only this login.",
     ];
   }
 
@@ -362,6 +363,7 @@ export function formatAuthStatusLines(creds: Credentials | null): string[] {
     creds.imageUrl ? `Profile image: ${creds.imageUrl}` : null,
     `Token: ${expiryLabel}`,
     `Last refreshed: ${new Date(creds.refreshedAt).toLocaleString()}`,
+    "Vault: Clerk JWT + public MAMAbase (RLS) — no local Supabase keys required",
   ].filter((line): line is string => Boolean(line));
 
   return lines;
