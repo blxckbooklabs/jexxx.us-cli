@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import { parse } from 'csv-parse';
 
 import type { ContactInsert, CsvRow } from './types.js';
 
@@ -39,6 +38,7 @@ export function rowsToContacts(rows: CsvRow[], userId: string): {
 }
 
 export async function parseCsvFile(filePath: string): Promise<CsvRow[]> {
+  const { parse } = await import('csv-parse');
   const records: CsvRow[] = [];
   const parser = fs.createReadStream(filePath).pipe(
     parse({
