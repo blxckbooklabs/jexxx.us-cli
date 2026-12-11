@@ -143,7 +143,7 @@ async function fetchNpmLatest(): Promise<{ version: string; releaseUrl: string }
     if (!data.version) return null;
     return {
       version: data.version.trim(),
-      releaseUrl: `https://www.npmjs.com/package/${NPM_PACKAGE}`,
+      releaseUrl: `https://npmjs.com/package/${NPM_PACKAGE}`,
     };
   } catch {
     return null;
