@@ -129,8 +129,8 @@ Owned by the JEXXXUS platform / tooling team.
   `dxsh.blxckbook.jexxx.us` migration `20261210180000_feed_and_vault_alt_text.sql`
   (`vault_assets.alt_text` is in that same migration; `vault_assets.caption` already existed).
   Uploads go to private bucket `vault-media` at `<user_id>/<filename>`, decoded cap 4MB.
-  Storage paths must start with the signed-in user id. Do not select the new columns until
-  that migration is applied on project `yhemdcbzdangqkthqfsd`.
+  Storage paths must start with the signed-in user id. Those columns are live on project
+  `yhemdcbzdangqkthqfsd` as of 2026-12-10.
 - **BLXCKCHAT cross-user connections (`tools/connection-tools.ts`, `account-data/connections.ts`,
   July 2026):** `list_notifications`/`connect_contact_back`/`get_relationship_status` mirror
   dxsh.blxckbook.jexxx.us's `handleAddBack()` (App.tsx) and `relationship-tiers.ts` exactly — same
