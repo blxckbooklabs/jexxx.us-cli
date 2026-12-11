@@ -121,6 +121,16 @@ Owned by the JEXXXUS platform / tooling team.
   when adding a new table to `mutations.ts`, verify column names against
   `supabase/supabase/migrations/20260708223504_remote_schema.sql` directly rather than inferring from
   a sibling table's naming convention.
+- **BLXCKBOOK feed, messages, and vault media (`tools/blxckbook-social-tools.ts`):**
+  reads `list_feed_posts`, `get_contact_message_history`, `get_vault_asset_details`.
+  Writes (`confirm: true`, no `asUserId`): `create_feed_post`, `update_own_feed_post`,
+  `manage_own_feed_post`, `send_contact_message`, `manage_vault_asset`.
+  `profile_posts.body` is the post text. `caption` and `alt_text` are optional columns from
+  `dxsh.blxckbook.jexxx.us` migration `20261210180000_feed_and_vault_alt_text.sql`
+  (`vault_assets.alt_text` is in that same migration; `vault_assets.caption` already existed).
+  Uploads go to private bucket `vault-media` at `<user_id>/<filename>`, decoded cap 4MB.
+  Storage paths must start with the signed-in user id. Do not select the new columns until
+  that migration is applied on project `yhemdcbzdangqkthqfsd`.
 - **BLXCKCHAT cross-user connections (`tools/connection-tools.ts`, `account-data/connections.ts`,
   July 2026):** `list_notifications`/`connect_contact_back`/`get_relationship_status` mirror
   dxsh.blxckbook.jexxx.us's `handleAddBack()` (App.tsx) and `relationship-tiers.ts` exactly — same

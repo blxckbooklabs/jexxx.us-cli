@@ -9,6 +9,67 @@ function extractClient(session: AuthenticatedAccountSession) {
   return { blxckbook: session.blxckbook, userId: session.creds.userId };
 }
 
+function missingColumn(message: string | undefined): boolean {
+  return /column .* does not exist|schema cache/i.test(message || "");
+}
+
+const VISIBILITIES = new Set(["public", "connections", "exclusive"]);
+const MEDIA_KINDS = new Set(["photo", "video"]);
+/** Decoded upload cap. shortcut: 4MB inline base64, larger files use an existing storage path. */
+export const MAX_VAULT_UPLOAD_BYTES = 4_000_000;
+
+export function clipText(value: unknown, max: number): string | undefined {
+  if (value == null) return undefined;
+  const text = String(value).trim();
+  if (!text) return undefined;
+  return text.slice(0, max);
+}
+
+export function parseVisibility(value: unknown, fallback: string): string | { error: string } {
+  if (value == null || String(value).trim() === "") return fallback;
+  const visibility = String(value).trim();
+  if (!VISIBILITIES.has(visibility)) {
+    return { error: "visibility must be public, connections, or exclusive." };
+  }
+  return visibility;
+}
+
+export function ownedStoragePath(userId: string, raw: unknown): string | { error: string } {
+  const storagePath = String(raw || "").trim().replace(/^\/+/, "");
+  if (!storagePath || storagePath.includes("..") || storagePath.includes("\\")) {
+    return { error: "storagePath must stay inside the signed-in user's vault-media folder." };
+  }
+  const prefix = `${userId}/`;
+  if (!storagePath.startsWith(prefix) || storagePath.length <= prefix.length) {
+    return { error: `storagePath must start with ${prefix}` };
+  }
+  return storagePath;
+}
+
+export function safeVaultFilename(raw: unknown): string | { error: string } {
+  const name = String(raw || "upload.bin").trim().split(/[/\\]/).pop() || "upload.bin";
+  const cleaned = name.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "");
+  if (!cleaned || cleaned === "." || cleaned === "..") return { error: "filename is required." };
+  return cleaned.slice(0, 120);
+}
+
+function decodeMediaBase64(raw: unknown): Buffer | { error: string } {
+  const text = String(raw || "").trim();
+  if (!text) return { error: "mediaBase64 is empty." };
+  const payload = text.includes(",") ? text.slice(text.indexOf(",") + 1) : text;
+  let bytes: Buffer;
+  try {
+    bytes = Buffer.from(payload, "base64");
+  } catch {
+    return { error: "mediaBase64 is not valid base64." };
+  }
+  if (bytes.length === 0) return { error: "mediaBase64 decoded to an empty file." };
+  if (bytes.length > MAX_VAULT_UPLOAD_BYTES) {
+    return { error: `Upload is ${bytes.length} bytes. The limit is ${MAX_VAULT_UPLOAD_BYTES}.` };
+  }
+  return bytes;
+}
+
 export const getContactMessageHistoryTool: BlxckchatTool = {
   name: "get_contact_message_history",
   description:
@@ -283,15 +344,30 @@ export const getVaultAssetDetailsTool: BlxckchatTool = {
     const titleQ = String(args.title || "").trim();
     const assetIdQ = String(args.assetId || "").trim();
 
-    let query = blxckbook
-      .from("vault_assets")
-      .select("id, kind, title, caption, storage_path, visibility, created_at")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(20);
+    const base = () =>
+      blxckbook
+        .from("vault_assets")
+        .select("id, kind, title, caption, alt_text, storage_path, visibility, created_at")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(20);
+    let query = base();
     if (assetIdQ) query = query.eq("id", assetIdQ);
     else if (titleQ) query = query.ilike("title", `%${titleQ}%`);
-    const { data: assets, error } = await query;
+    let { data: assets, error } = await query;
+    if (error && missingColumn(error.message)) {
+      let legacy = blxckbook
+        .from("vault_assets")
+        .select("id, kind, title, caption, storage_path, visibility, created_at")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (assetIdQ) legacy = legacy.eq("id", assetIdQ);
+      else if (titleQ) legacy = legacy.ilike("title", `%${titleQ}%`);
+      const retry = await legacy;
+      assets = retry.data as typeof assets;
+      error = retry.error;
+    }
     if (error) return `Error querying vault_assets: ${error.message}`;
 
     const enriched = await Promise.all(
@@ -345,11 +421,22 @@ export const listFeedPostsCliTool: BlxckchatTool = {
     const { blxckbook, userId } = ctx;
     const includeArchived = Boolean(args.includeArchived);
     const limit = Math.min(25, Math.max(1, Number(args.limit) || 10));
-    const { data: posts, error } = await blxckbook
+    let { data: posts, error } = await blxckbook
       .from("profile_posts")
-      .select("id, user_id, body, visibility, media_kind, archived_at, created_at")
+      .select(
+        "id, user_id, body, caption, alt_text, visibility, media_storage_path, media_kind, tagged_user_ids, archived_at, created_at",
+      )
       .order("created_at", { ascending: false })
       .limit(limit);
+    if (error && missingColumn(error.message)) {
+      const retry = await blxckbook
+        .from("profile_posts")
+        .select("id, user_id, body, visibility, media_kind, archived_at, created_at")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      posts = retry.data as typeof posts;
+      error = retry.error;
+    }
     if (error) return `Error listing feed posts: ${error.message}`;
     const filtered = ((posts ?? []) as Array<{ id: string; user_id: string; archived_at?: string | null }>).filter(
       (p) => (!p.archived_at ? true : includeArchived && p.user_id === userId),
@@ -410,5 +497,257 @@ export const manageOwnFeedPostCliTool: BlxckchatTool = {
       return error ? `Error: ${error.message}` : JSON.stringify({ ok: true, postId, action });
     }
     return "Error: Unsupported action.";
+  },
+};
+
+const POST_SELECT =
+  "id, user_id, body, caption, alt_text, visibility, media_storage_path, media_kind, tagged_user_ids, archived_at, created_at";
+
+export const createFeedPostCliTool: BlxckchatTool = {
+  name: "create_feed_post",
+  description:
+    "Create a BLXCKBOOK Feed post for the signed-in user. body is the post text. caption and altText are optional metadata for agents and screen readers. Media must already live in vault-media (mediaStoragePath) or be created first with manage_vault_asset.",
+  parameters: {
+    type: "object",
+    properties: {
+      body: { type: "string", description: "Post text. Required unless mediaStoragePath is set." },
+      caption: { type: "string" },
+      altText: { type: "string", description: "Describe the media for screen readers." },
+      visibility: { type: "string", enum: ["public", "connections", "exclusive"] },
+      mediaStoragePath: { type: "string" },
+      mediaKind: { type: "string", enum: ["photo", "video"] },
+      taggedUserIds: { type: "array", items: { type: "string" } },
+    },
+  },
+  requiresConfirmation: true,
+  async execute(args: Record<string, unknown>): Promise<string> {
+    const resolved = await resolveAuthenticatedAccountSession();
+    if (!resolved.ok) return `Error: ${resolved.message}`;
+    const ctx = extractClient(resolved.session);
+    if (!ctx) return "Error: Vault client unavailable. Sign in with /auth login.";
+    const { blxckbook, userId } = ctx;
+    const body = clipText(args.body, 8000) ?? "";
+    const mediaStoragePath = args.mediaStoragePath
+      ? ownedStoragePath(userId, args.mediaStoragePath)
+      : undefined;
+    if (mediaStoragePath && typeof mediaStoragePath !== "string") return `Error: ${mediaStoragePath.error}`;
+    if (!body && !mediaStoragePath) return "Error: body or mediaStoragePath is required.";
+    const visibility = parseVisibility(args.visibility, "connections");
+    if (typeof visibility !== "string") return `Error: ${visibility.error}`;
+    const mediaKind = args.mediaKind == null || String(args.mediaKind).trim() === ""
+      ? null
+      : String(args.mediaKind).trim();
+    if (mediaKind && !MEDIA_KINDS.has(mediaKind)) return "Error: mediaKind must be photo or video.";
+    if (mediaStoragePath && !mediaKind) return "Error: mediaKind is required when mediaStoragePath is set.";
+    const tagged = Array.isArray(args.taggedUserIds)
+      ? args.taggedUserIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 20)
+      : [];
+    const { data, error } = await blxckbook
+      .from("profile_posts")
+      .insert({
+        user_id: userId,
+        body,
+        caption: clipText(args.caption, 500) ?? null,
+        alt_text: clipText(args.altText, 500) ?? null,
+        visibility,
+        media_storage_path: mediaStoragePath ?? null,
+        media_kind: mediaKind,
+        tagged_user_ids: tagged,
+      })
+      .select(POST_SELECT)
+      .single();
+    if (error) return `Error creating feed post: ${error.message}`;
+    return JSON.stringify({ ok: true, post: data });
+  },
+};
+
+export const updateOwnFeedPostCliTool: BlxckchatTool = {
+  name: "update_own_feed_post",
+  description:
+    "Update the signed-in user's Feed post text, caption, alt text, visibility, media, or tags. Does not archive or delete; use manage_own_feed_post for that.",
+  parameters: {
+    type: "object",
+    properties: {
+      postId: { type: "string" },
+      body: { type: "string" },
+      caption: { type: "string" },
+      altText: { type: "string" },
+      visibility: { type: "string", enum: ["public", "connections", "exclusive"] },
+      mediaStoragePath: { type: "string" },
+      mediaKind: { type: "string", enum: ["photo", "video"] },
+      taggedUserIds: { type: "array", items: { type: "string" } },
+      clearMedia: { type: "boolean" },
+    },
+    required: ["postId"],
+  },
+  requiresConfirmation: true,
+  async execute(args: Record<string, unknown>): Promise<string> {
+    const resolved = await resolveAuthenticatedAccountSession();
+    if (!resolved.ok) return `Error: ${resolved.message}`;
+    const ctx = extractClient(resolved.session);
+    if (!ctx) return "Error: Vault client unavailable. Sign in with /auth login.";
+    const { blxckbook, userId } = ctx;
+    const postId = String(args.postId || "").trim();
+    if (!postId) return "Error: postId is required.";
+    const patch: Record<string, unknown> = {};
+    if (args.body != null) patch.body = clipText(args.body, 8000) ?? "";
+    if (args.caption != null) patch.caption = clipText(args.caption, 500) ?? null;
+    if (args.altText != null) patch.alt_text = clipText(args.altText, 500) ?? null;
+    if (args.visibility != null) {
+      const visibility = parseVisibility(args.visibility, "");
+      if (typeof visibility !== "string") return `Error: ${visibility.error}`;
+      patch.visibility = visibility;
+    }
+    if (args.clearMedia === true) {
+      patch.media_storage_path = null;
+      patch.media_kind = null;
+    } else if (args.mediaStoragePath != null) {
+      const storagePath = ownedStoragePath(userId, args.mediaStoragePath);
+      if (typeof storagePath !== "string") return `Error: ${storagePath.error}`;
+      const mediaKind = String(args.mediaKind || "").trim();
+      if (!MEDIA_KINDS.has(mediaKind)) return "Error: mediaKind is required when mediaStoragePath is set.";
+      patch.media_storage_path = storagePath;
+      patch.media_kind = mediaKind;
+    }
+    if (Array.isArray(args.taggedUserIds)) {
+      patch.tagged_user_ids = args.taggedUserIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 20);
+    }
+    if (Object.keys(patch).length === 0) return "Error: Provide at least one field to update.";
+    const { data, error } = await blxckbook
+      .from("profile_posts")
+      .update(patch)
+      .eq("id", postId)
+      .eq("user_id", userId)
+      .select(POST_SELECT)
+      .maybeSingle();
+    if (error) return `Error updating feed post: ${error.message}`;
+    if (!data) return "Error: Post not found for this account.";
+    return JSON.stringify({ ok: true, post: data });
+  },
+};
+
+const ASSET_SELECT = "id, kind, title, caption, alt_text, storage_path, visibility, created_at";
+
+export const manageVaultAssetCliTool: BlxckchatTool = {
+  name: "manage_vault_asset",
+  description:
+    "Create, update, or delete a BLXCKBOOK vault asset owned by the signed-in user. Create accepts an existing vault-media storagePath or a mediaBase64 upload (max 4MB). Writes stay on the owner's row.",
+  parameters: {
+    type: "object",
+    properties: {
+      action: { type: "string", enum: ["create", "update", "delete"] },
+      assetId: { type: "string" },
+      kind: { type: "string", enum: ["photo", "video"] },
+      title: { type: "string" },
+      caption: { type: "string" },
+      altText: { type: "string" },
+      visibility: { type: "string", enum: ["public", "connections", "exclusive"] },
+      storagePath: { type: "string" },
+      filename: { type: "string" },
+      contentType: { type: "string" },
+      mediaBase64: { type: "string", description: "Raw or data-URL base64. Max 4MB decoded." },
+    },
+    required: ["action"],
+  },
+  requiresConfirmation: true,
+  async execute(args: Record<string, unknown>): Promise<string> {
+    const resolved = await resolveAuthenticatedAccountSession();
+    if (!resolved.ok) return `Error: ${resolved.message}`;
+    const ctx = extractClient(resolved.session);
+    if (!ctx) return "Error: Vault client unavailable. Sign in with /auth login.";
+    const { blxckbook, userId } = ctx;
+    const action = String(args.action || "").trim();
+
+    if (action === "delete") {
+      const assetId = String(args.assetId || "").trim();
+      if (!assetId) return "Error: assetId is required.";
+      const { data: existing, error: readErr } = await blxckbook
+        .from("vault_assets")
+        .select("id, storage_path")
+        .eq("id", assetId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (readErr) return `Error: ${readErr.message}`;
+      if (!existing) return "Error: Asset not found for this account.";
+      const storagePath = String((existing as { storage_path?: string }).storage_path || "");
+      const { error } = await blxckbook.from("vault_assets").delete().eq("id", assetId).eq("user_id", userId);
+      if (error) return `Error deleting vault asset: ${error.message}`;
+      if (storagePath.startsWith(`${userId}/`)) {
+        await blxckbook.storage.from("vault-media").remove([storagePath]);
+      }
+      return JSON.stringify({ ok: true, assetId, action });
+    }
+
+    if (action === "update") {
+      const assetId = String(args.assetId || "").trim();
+      if (!assetId) return "Error: assetId is required.";
+      const patch: Record<string, unknown> = {};
+      if (args.title != null) patch.title = clipText(args.title, 200) ?? "";
+      if (args.caption != null) patch.caption = clipText(args.caption, 2000) ?? "";
+      if (args.altText != null) patch.alt_text = clipText(args.altText, 500) ?? null;
+      if (args.kind != null) {
+        const kind = String(args.kind).trim();
+        if (!MEDIA_KINDS.has(kind)) return "Error: kind must be photo or video.";
+        patch.kind = kind;
+      }
+      if (args.visibility != null) {
+        const visibility = parseVisibility(args.visibility, "");
+        if (typeof visibility !== "string") return `Error: ${visibility.error}`;
+        patch.visibility = visibility;
+      }
+      if (Object.keys(patch).length === 0) return "Error: Provide at least one field to update.";
+      const { data, error } = await blxckbook
+        .from("vault_assets")
+        .update(patch)
+        .eq("id", assetId)
+        .eq("user_id", userId)
+        .select(ASSET_SELECT)
+        .maybeSingle();
+      if (error) return `Error updating vault asset: ${error.message}`;
+      if (!data) return "Error: Asset not found for this account.";
+      return JSON.stringify({ ok: true, asset: data });
+    }
+
+    if (action === "create") {
+      const kind = String(args.kind || "").trim();
+      if (!MEDIA_KINDS.has(kind)) return "Error: kind must be photo or video.";
+      const visibility = parseVisibility(args.visibility, "exclusive");
+      if (typeof visibility !== "string") return `Error: ${visibility.error}`;
+      let storagePath: string;
+      if (args.mediaBase64) {
+        const bytes = decodeMediaBase64(args.mediaBase64);
+        if (!Buffer.isBuffer(bytes)) return `Error: ${bytes.error}`;
+        const filename = safeVaultFilename(args.filename);
+        if (typeof filename !== "string") return `Error: ${filename.error}`;
+        storagePath = `${userId}/${Date.now()}-${filename}`;
+        const contentType = clipText(args.contentType, 80) || (kind === "video" ? "video/mp4" : "image/jpeg");
+        const { error: upErr } = await blxckbook.storage.from("vault-media").upload(storagePath, bytes, {
+          contentType,
+          upsert: false,
+        });
+        if (upErr) return `Error uploading vault media: ${upErr.message}`;
+      } else {
+        const owned = ownedStoragePath(userId, args.storagePath);
+        if (typeof owned !== "string") return `Error: ${owned.error}`;
+        storagePath = owned;
+      }
+      const { data, error } = await blxckbook
+        .from("vault_assets")
+        .insert({
+          user_id: userId,
+          kind,
+          storage_path: storagePath,
+          title: clipText(args.title, 200) ?? "",
+          caption: clipText(args.caption, 2000) ?? "",
+          alt_text: clipText(args.altText, 500) ?? null,
+          visibility,
+        })
+        .select(ASSET_SELECT)
+        .single();
+      if (error) return `Error creating vault asset: ${error.message}`;
+      return JSON.stringify({ ok: true, asset: data });
+    }
+
+    return "Error: action must be create, update, or delete.";
   },
 };

@@ -43,6 +43,9 @@ import {
   getVaultAssetDetailsTool,
   listFeedPostsCliTool,
   manageOwnFeedPostCliTool,
+  createFeedPostCliTool,
+  updateOwnFeedPostCliTool,
+  manageVaultAssetCliTool,
 } from "./blxckbook-social-tools.js";
 
 export interface BuildToolRegistryOptions {
@@ -101,6 +104,9 @@ export function buildToolRegistry(
       getVaultAssetDetailsTool,
       listFeedPostsCliTool,
       manageOwnFeedPostCliTool,
+      createFeedPostCliTool,
+      updateOwnFeedPostCliTool,
+      manageVaultAssetCliTool,
     );
   }
 
