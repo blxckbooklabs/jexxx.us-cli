@@ -1,7 +1,7 @@
 {
   "name": "@jexxxus/cli",
-  "version": "1.6.12",
-  "description": "The native CLI agent tool for JEXXXUS",
+  "version": "1.6.13",
+  "description": "JEXXXUS | CLI. The command-line agent for a signed-in JEXXXUS account.",
   "keywords": ["jexxxus", "cli", "agent"],
   "publishConfig": {
     "access": "public"
@@ -43,7 +43,6 @@
     "type": "git",
     "url": "git+https://github.com/blxckbooklabs/jexxx.us-cli.git"
   },
-  "keywords": [],
   "author": "",
   "license": "ISC",
   "bugs": {

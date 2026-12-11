@@ -1,4 +1,4 @@
-# JEXXXUS CLI
+# JEXXXUS | CLI
 
 > Operator control plane for the **JEXXXUS** ecosystem—dashboard automation, Bible lookups, and the native **BLXCKCHAT** AI agent (BYOK).
 
