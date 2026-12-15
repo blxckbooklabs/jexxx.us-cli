@@ -1,8 +1,12 @@
 {
   "name": "@jexxxus/cli",
-  "version": "1.6.13",
+  "version": "1.6.14",
   "description": "JEXXXUS | CLI. The command-line agent for a signed-in JEXXXUS account.",
-  "keywords": ["jexxxus", "cli", "agent"],
+  "keywords": [
+    "jexxxus",
+    "cli",
+    "agent"
+  ],
   "publishConfig": {
     "access": "public"
   },
