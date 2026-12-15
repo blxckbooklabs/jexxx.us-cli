@@ -210,6 +210,20 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     hint: "API key from venice.ai",
   },
   {
+    id: "abliteration",
+    label: "Abliteration",
+    adapter: "openai",
+    baseUrl: "https://api.abliteration.ai/v1",
+    requiresApiKey: true,
+    envKeys: ["ABLITERATION_API", "ABLITERATION_API_KEY", "ABLIT_KEY"],
+    suggestedModels: [
+      "abliterated-model-large-flash",
+      "abliterated-model",
+      "abliterated-model-large-v2",
+    ],
+    hint: "API key from abliteration.ai (ABLITERATION_API)",
+  },
+  {
     id: "azure-openai",
     label: "Azure OpenAI",
     adapter: "openai",

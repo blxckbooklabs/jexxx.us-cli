@@ -24,6 +24,7 @@ describe("provider catalog", () => {
       "alibaba-cloud",
       "github-copilot",
       "venice-ai",
+      "abliteration",
       "groq",
       "deepseek",
       "mistral",
