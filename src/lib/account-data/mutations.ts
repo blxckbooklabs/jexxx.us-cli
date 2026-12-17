@@ -1291,5 +1291,184 @@ export async function syncBlxckbookExport(
   return summary.length > 0 ? summary.join("; ") : "Nothing to sync — no contacts or journal_entries in file.";
 }
 
+export interface GenerateCallSummaryOptions {
+  transcriptId?: string;
+  contactName?: string;
+  limit?: number;
+  regenerate?: boolean;
+}
+
+const DEFAULT_CALL_SUMMARY_URL = "https://blxckchat.jexxx.us/api/mini/call-summary";
+
+/**
+ * Generate and persist AI summaries for BLXCKBOOK / NXT call transcripts
+ * (`public.contact_call_transcripts.ai_summary`) via BLXCKCHAT's call-summary
+ * endpoint using the signed-in user's Clerk JWT.
+ */
+export async function generateCallSummary(
+  session: AuthenticatedAccountSession,
+  options: GenerateCallSummaryOptions = {},
+): Promise<string> {
+  const nxtVault = resolveVaultClient(session, "nxt");
+  const bbVault = resolveVaultClient(session, "blxckbook");
+  const userId = nxtVault.effectiveUserId;
+
+  const limit = Math.min(Math.max(1, Math.floor(options.limit ?? 5)), 10);
+  const regenerate = options.regenerate === true;
+  const transcriptId = options.transcriptId?.trim() || undefined;
+  const contactName = options.contactName?.trim() || undefined;
+
+  let contactIdFilter: string | undefined;
+  if (!transcriptId && contactName) {
+    const { data: contacts } = await bbVault.client
+      .from("contacts")
+      .select("id, name")
+      .eq("user_id", userId)
+      .limit(200);
+    const matched = fuzzyMatchContact(
+      (contacts ?? []) as Array<{ id: string; name: string }>,
+      contactName,
+    );
+    if (matched) {
+      contactIdFilter = matched.id;
+    }
+  }
+
+  let q = nxtVault.client
+    .from("contact_call_transcripts")
+    .select("*")
+    .eq("user_id", userId)
+    .order("started_at", { ascending: false })
+    .limit(transcriptId ? 1 : 25);
+
+  if (transcriptId) {
+    q = q.eq("id", transcriptId);
+  } else if (contactIdFilter) {
+    q = q.eq("contact_id", contactIdFilter);
+  } else if (contactName) {
+    q = q.ilike("contact_name", `%${contactName}%`);
+  }
+
+  const { data: rows, error } = await q;
+  if (error) {
+    return `Error: could not load call transcripts: ${error.message}`;
+  }
+  if (!rows || rows.length === 0) {
+    return transcriptId
+      ? `No call transcript found with id "${transcriptId}".`
+      : contactName
+        ? `No saved call transcripts found for "${contactName}".`
+        : "No saved call transcripts found in your vault.";
+  }
+
+  const targets = rows
+    .filter((r: Record<string, unknown>) => {
+      if (regenerate) return true;
+      const existing = typeof r.ai_summary === "string" ? r.ai_summary.trim() : "";
+      return !existing;
+    })
+    .slice(0, limit);
+
+  if (targets.length === 0) {
+    return "All matching call transcripts already have AI summaries. Pass regenerate: true to regenerate them.";
+  }
+
+  const token =
+    (await session.resolveAccessToken?.().catch(() => null)) ||
+    session.creds.accessToken?.trim() ||
+    "";
+  if (!token) {
+    return "Error: Clerk access token unavailable. Run `jexxxus auth login` or sign in to BLXCKCHAT.";
+  }
+
+  const endpoint =
+    process.env.BLXCKCHAT_CALL_SUMMARY_URL?.trim() || DEFAULT_CALL_SUMMARY_URL;
+
+  const results: string[] = [];
+  for (const row of targets as Array<Record<string, unknown>>) {
+    const id = String(row.id ?? "");
+    const who = String(row.contact_name ?? "Contact");
+    const when =
+      typeof row.started_at === "string"
+        ? row.started_at.slice(0, 16).replace("T", " ")
+        : "?";
+    const callType = row.call_type === "audio" ? "audio" : "video";
+    const durationSec = typeof row.duration_sec === "number" ? row.duration_sec : 0;
+    const participants =
+      Array.isArray(row.participants) && row.participants.length > 0
+        ? row.participants.map((p) => String(p)).filter(Boolean)
+        : [who];
+    const transcript = String(row.transcript ?? "").trim();
+
+    if (!transcript) {
+      results.push(`- **${who}** (${when}, id: \`${id}\`): skipped — empty transcript.`);
+      continue;
+    }
+
+    let summary = "";
+    let modelMeta = "";
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          transcript: transcript.slice(0, 24000),
+          contactNames: participants,
+          durationSec,
+          callType,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        summary?: string;
+        provider?: string;
+        model?: string;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        results.push(
+          `- **${who}** (${when}, id: \`${id}\`): failed (${res.status}) — ${data.message || data.error || "summary endpoint error"}.`,
+        );
+        continue;
+      }
+      summary = (data.summary ?? "").trim();
+      if (!summary) {
+        results.push(`- **${who}** (${when}, id: \`${id}\`): failed — empty summary returned.`);
+        continue;
+      }
+      if (data.provider || data.model) {
+        modelMeta = ` [${[data.provider, data.model].filter(Boolean).join("/")}]`;
+      }
+    } catch (err) {
+      results.push(
+        `- **${who}** (${when}, id: \`${id}\`): request failed — ${err instanceof Error ? err.message : String(err)}.`,
+      );
+      continue;
+    }
+
+    const { error: updateErr } = await nxtVault.client
+      .from("contact_call_transcripts")
+      .update({ ai_summary: summary, updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("user_id", userId);
+
+    if (updateErr) {
+      results.push(
+        `- **${who}** (${when}, id: \`${id}\`): generated summary but failed to save: ${updateErr.message}`,
+      );
+      continue;
+    }
+
+    results.push(
+      `### ${who} — ${callType === "audio" ? "Audio" : "Video"} Call (${when}, ${row.word_count ?? 0} words, id: \`${id}\`)${modelMeta}\n${summary}`,
+    );
+  }
+
+  return `Generated AI call summaries (${targets.length} processed, synced to BLXCKBOOK & NXT):\n\n${results.join("\n\n---\n\n")}`;
+}
+
 export type { SupabaseClient };
 export type { ContactUpdatableField };

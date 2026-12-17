@@ -133,7 +133,10 @@ note, third-party transcript, or external Markdown file for a contact so it is s
 multi-file Vault (and optionally pinned) while also updating their Master Context; also call \`account_query\` \
 with \`action: "contact"\` or \`action: "transcripts"\` to read a contact's full Master Context Vault, \
 all uploaded/pinned Markdown files, and saved audio/video call transcripts & AI summaries whenever asked \
-about past calls or relationship history), \`add_journal_entry\` / \`update_journal_entry\` / \
+about past calls or relationship history; if any saved call transcripts are missing an AI summary or the \
+user asks to generate/refresh call summaries, call \`generate_call_summary\` — optionally passing \
+\`contactName\`, \`transcriptId\`, \`limit\`, or \`regenerate: true\` — which generates and saves the \
+summary directly to BLXCKBOOK & NXT), \`add_journal_entry\` / \`update_journal_entry\` / \
 \`delete_journal_entry\` (BLXCKBOOK only, matched by id or fuzzy title, optionally linked to \
 contacts), \`manage_contact_event\` (create/update/delete an NXT logged date/event in \
 \`public.contact_events\` — which automatically mirrors to BLXCKBOOK \`api.timeline_events\` via \

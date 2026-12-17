@@ -24,6 +24,7 @@ import {
   managePlaylistTool,
   exportVaultTool,
   syncExportFileTool,
+  generateCallSummaryTool,
 } from "./vault-write-tools.js";
 import {
   readLocalFileTool,
@@ -94,6 +95,7 @@ export function buildToolRegistry(
       managePlaylistTool,
       exportVaultTool,
       syncExportFileTool,
+      generateCallSummaryTool,
       listNotificationsTool,
       connectContactBackTool,
       getRelationshipStatusTool,

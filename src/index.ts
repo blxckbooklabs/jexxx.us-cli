@@ -931,6 +931,26 @@ program
   });
 
 program
+  .command("call-summary")
+  .description("Generate and save AI summaries for pending BLXCKBOOK / NXT call transcripts")
+  .option("-c, --contact <name>", "Filter by contact name (e.g. Justine)")
+  .option("--id <uuid>", "Summarize a specific transcript UUID")
+  .option("-l, --limit <n>", "Max pending calls to summarize (default 5, max 10)", "5")
+  .option("--regenerate", "Regenerate even if an AI summary already exists", false)
+  .action(async (opts: { contact?: string; id?: string; limit?: string; regenerate?: boolean }) => {
+    const { generateCallSummaryTool } = await import("./lib/blxckchat/tools/vault-write-tools.js");
+    const limitNum = Number.parseInt(opts.limit ?? "5", 10);
+    const out = await generateCallSummaryTool.execute({
+      contactName: opts.contact,
+      transcriptId: opts.id,
+      limit: Number.isFinite(limitNum) ? limitNum : 5,
+      regenerate: Boolean(opts.regenerate),
+    });
+    console.log(out);
+    if (out.startsWith("Error:")) process.exit(1);
+  });
+
+program
   .command("shell")
   .description("Show the JEXXXUS CLI command list (non-interactive) — bare 'jexxxus' now opens BLXCKCHAT directly.")
   .action(() => {

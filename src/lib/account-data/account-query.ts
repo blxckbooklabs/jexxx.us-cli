@@ -529,7 +529,8 @@ export async function executeAccountQuery(
           ? `AI Summary:\n${r.ai_summary.trim()}`
           : "AI Summary: (not generated yet)";
         const body = truncateNotes(String(r.transcript ?? ""), 1400);
-        return `### ${who} — ${type} Call (${when}, ${r.word_count ?? 0} words)\n${summary}\n\nTranscript:\n${body}`;
+        const idTag = typeof r.id === "string" ? `, id: ${r.id}` : "";
+        return `### ${who} — ${type} Call (${when}, ${r.word_count ?? 0} words${idTag})\n${summary}\n\nTranscript:\n${body}`;
       });
       return `Call Transcripts (${rows.length}):\n\n${formatted.join("\n\n---\n\n")}`;
     }

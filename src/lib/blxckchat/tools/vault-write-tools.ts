@@ -35,6 +35,7 @@ import {
   addTimelineEvent,
   managePlaylist,
   syncBlxckbookExport,
+  generateCallSummary,
 } from "../../account-data/mutations.js";
 import { exportVaultToDisk, type VaultExportTarget } from "../../account-data/export-to-disk.js";
 import type { DashboardTarget } from "../../supabase.js";
@@ -825,5 +826,59 @@ export const syncExportFileTool: BlxckchatTool = {
       blxckbook as Parameters<typeof syncBlxckbookExport>[1],
     );
     return summary;
+  },
+};
+
+export const generateCallSummaryTool: BlxckchatTool = {
+  name: "generate_call_summary",
+  description:
+    "Generate and save AI summaries for pending BLXCKBOOK / NXT audio or video call transcripts " +
+    "in `public.contact_call_transcripts` (automatically synced across BLXCKBOOK, NXT, BLXCKCHAT, " +
+    "and connected third-party agents via JEXXXUS | API / MCP). By default summarizes pending " +
+    "(unsummarized) calls; filter by contactName or transcriptId, or pass regenerate: true to " +
+    "overwrite an existing summary.",
+  parameters: {
+    type: "object",
+    properties: {
+      contactName: {
+        type: "string",
+        description: "Optional contact name to filter transcripts (e.g. Justine)",
+      },
+      transcriptId: {
+        type: "string",
+        description: "Optional specific transcript UUID from account_query action=transcripts",
+      },
+      limit: {
+        type: "number",
+        description: "Max pending calls to summarize in one call (default 5, max 10)",
+      },
+      regenerate: {
+        type: "boolean",
+        description: "Set true to regenerate even if ai_summary already exists (default false)",
+      },
+    },
+  },
+  requiresConfirmation: false,
+  async execute(args: Record<string, unknown>): Promise<string> {
+    const resolved = await resolveAuthenticatedAccountSession();
+    if (!resolved.ok) return `Error: ${resolved.message}`;
+
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "generate_call_summary", args);
+    }
+
+    const opts: Parameters<typeof generateCallSummary>[1] = {
+      regenerate: args.regenerate === true,
+    };
+    if (typeof args.contactName === "string" && args.contactName.trim()) {
+      opts.contactName = args.contactName.trim();
+    }
+    if (typeof args.transcriptId === "string" && args.transcriptId.trim()) {
+      opts.transcriptId = args.transcriptId.trim();
+    }
+    if (typeof args.limit === "number" && Number.isFinite(args.limit)) {
+      opts.limit = args.limit;
+    }
+    return generateCallSummary(resolved.session, opts);
   },
 };
