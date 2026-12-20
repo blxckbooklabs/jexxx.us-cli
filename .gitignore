@@ -11,3 +11,6 @@ blxckchat-audit.log
 # npm is the package manager of record (package-lock.json)
 pnpm-lock.yaml
 yarn.lock
+
+# deepsec
+.deepsec/
