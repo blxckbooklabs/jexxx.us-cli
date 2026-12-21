@@ -131,6 +131,16 @@ Owned by the JEXXXUS platform / tooling team.
   Uploads go to private bucket `vault-media` at `<user_id>/<filename>`, decoded cap 4MB.
   Storage paths must start with the signed-in user id. Those columns are live on project
   `yhemdcbzdangqkthqfsd` as of 2026-12-10.
+- **Vault-write hardening (Dec 2026, deepsec sweep):** `update_contact_context`,
+  `upload_contact_markdown`, and `generate_call_summary` require `confirm: true`
+  (replace-mode overwrites, 60 KB inserts, and up to 10 outbound paid LLM calls per
+  request respectively). `linked_ecosystem_id` writes accept only Clerk-shaped ids
+  or null (`^user_[A-Za-z0-9_-]+$`), and `.or()` interpolation sites in
+  `connections.ts`/`mutations.ts` reject PostgREST filter-syntax characters as
+  defense in depth. `manage_vault_asset` uploads are MIME-allowlisted per kind
+  (photo: jpeg/png/webp/gif; video: mp4/webm/mov) with extension + magic-byte
+  validation — active types (HTML, SVG) can never pass. Bible vault lookups
+  reject traversal/path separators in section/book/chapter/verse segments.
 - **BLXCKCHAT cross-user connections (`tools/connection-tools.ts`, `account-data/connections.ts`,
   July 2026):** `list_notifications`/`connect_contact_back`/`get_relationship_status` mirror
   dxsh.blxckbook.jexxx.us's `handleAddBack()` (App.tsx) and `relationship-tiers.ts` exactly — same
