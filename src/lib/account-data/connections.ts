@@ -187,6 +187,16 @@ export async function getRelationshipTier(
       message: `"${contactName}" isn't a Clerk-linked contact — no shared tier/points to report.`,
     };
   }
+  // Defense in depth: linkedId is interpolated into PostgREST filter syntax
+  // below and may predate write-time validation — reject any value that
+  // carries PostgREST filter-syntax characters (`,`, `(`, `)`, `.`, `:`) or
+  // whitespace.
+  if (/[(,.:\s)]/.test(linkedId)) {
+    return {
+      ok: false,
+      message: `"${contactName}" has an invalid linked_ecosystem_id — fix it via update_contact before checking tiers.`,
+    };
+  }
 
   const { data: tier, error: tierError } = await publicSchema.client.rpc(
     "fn_user_tier_with_contact",

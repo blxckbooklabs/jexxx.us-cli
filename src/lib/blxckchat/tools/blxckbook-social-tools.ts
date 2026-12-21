@@ -54,6 +54,68 @@ export function safeVaultFilename(raw: unknown): string | { error: string } {
   return cleaned.slice(0, 120);
 }
 
+/** Per-kind MIME allowlist for vault-media uploads — active-content types are never allowed. */
+const VAULT_MIME_ALLOWLIST: Record<string, string[]> = {
+  photo: ["image/jpeg", "image/png", "image/webp", "image/gif"],
+  video: ["video/mp4", "video/webm", "video/quicktime"],
+};
+
+const VAULT_MIME_MAGIC: Array<{ mime: string; test: (b: Buffer) => boolean }> = [
+  { mime: "image/jpeg", test: (b) => b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) },
+  { mime: "image/png", test: (b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) },
+  { mime: "image/gif", test: (b) => b.subarray(0, 6).toString("ascii").startsWith("GIF8") },
+  {
+    mime: "image/webp",
+    test: (b) => b.subarray(0, 4).toString("ascii") === "RIFF" && b.subarray(8, 12).toString("ascii") === "WEBP",
+  },
+  { mime: "video/webm", test: (b) => b.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) },
+  {
+    mime: "video/mp4",
+    test: (b) => b.length >= 8 && b.subarray(4, 8).toString("ascii") === "ftyp",
+  },
+  {
+    mime: "video/quicktime",
+    test: (b) => b.length >= 8 && b.subarray(4, 8).toString("ascii") === "ftyp" && b.subarray(8, 12).toString("ascii").includes("qt"),
+  },
+];
+
+/**
+ * Validate a vault-media upload against the allowlist: MIME must be allowed for
+ * the asset kind, the filename extension must match, and the magic bytes must
+ * agree — rejects active content (HTML, SVG, scripts) at every layer.
+ */
+export function validateVaultMedia(
+  bytes: Buffer,
+  contentType: string,
+  kind: string,
+  filename: string,
+): string | { error: string } {
+  const mime = (contentType.toLowerCase().split(";")[0] ?? "").trim();
+  const allowed = VAULT_MIME_ALLOWLIST[kind];
+  if (!allowed) return { error: `Unknown media kind "${kind}".` };
+  if (!allowed.includes(mime)) {
+    return { error: `contentType "${mime}" is not allowed for ${kind} uploads (allowed: ${allowed.join(", ")}).` };
+  }
+  const ext = (filename.match(/\.[A-Za-z0-9]+$/) ?? [""])[0].toLowerCase();
+  const extMatches: Record<string, string[]> = {
+    "image/jpeg": [".jpg", ".jpeg"],
+    "image/png": [".png"],
+    "image/webp": [".webp"],
+    "image/gif": [".gif"],
+    "video/mp4": [".mp4"],
+    "video/webm": [".webm"],
+    "video/quicktime": [".mov", ".qt"],
+  };
+  if (!extMatches[mime]?.includes(ext)) {
+    return { error: `File extension "${ext || "(none)"}" does not match contentType "${mime}".` };
+  }
+  const magicOk = VAULT_MIME_MAGIC.some((m) => m.mime === mime && m.test(bytes));
+  if (!magicOk) {
+    return { error: `File contents do not match contentType "${mime}".` };
+  }
+  return mime;
+}
+
 function decodeMediaBase64(raw: unknown): Buffer | { error: string } {
   const text = String(raw || "").trim();
   if (!text) return { error: "mediaBase64 is empty." };
@@ -645,7 +707,11 @@ export const manageVaultAssetCliTool: BlxckchatTool = {
       visibility: { type: "string", enum: ["public", "connections", "exclusive"] },
       storagePath: { type: "string" },
       filename: { type: "string" },
-      contentType: { type: "string" },
+      contentType: {
+        type: "string",
+        description:
+          "MIME type — photos: image/jpeg, image/png, image/webp, image/gif; videos: video/mp4, video/webm, video/quicktime. HTML/SVG and other active types are rejected.",
+      },
       mediaBase64: { type: "string", description: "Raw or data-URL base64. Max 4MB decoded." },
     },
     required: ["action"],
@@ -729,10 +795,12 @@ export const manageVaultAssetCliTool: BlxckchatTool = {
         if (!Buffer.isBuffer(bytes)) return `Error: ${bytes.error}`;
         const filename = safeVaultFilename(args.filename);
         if (typeof filename !== "string") return `Error: ${filename.error}`;
+        const declaredMime = clipText(args.contentType, 80) || (kind === "video" ? "video/mp4" : "image/jpeg");
+        const mime = validateVaultMedia(bytes, declaredMime, kind, filename);
+        if (typeof mime !== "string") return `Error: ${mime.error}`;
         storagePath = `${userId}/${Date.now()}-${filename}`;
-        const contentType = clipText(args.contentType, 80) || (kind === "video" ? "video/mp4" : "image/jpeg");
         const { error: upErr } = await blxckbook.storage.from("vault-media").upload(storagePath, bytes, {
-          contentType,
+          contentType: mime,
           upsert: false,
         });
         if (upErr) return `Error uploading vault media: ${upErr.message}`;

@@ -30,6 +30,25 @@ function getVaultPath(): string | null {
   return resolveBibleVaultPath();
 }
 
+/**
+ * Path-safety guard for user-controlled bible path segments (section/book/
+ * chapter/verse from bible_query args). Rejects traversal and absolute-path
+ * tricks before anything touches the filesystem.
+ */
+function assertSafeBibleSegment(value: string, label: string): string {
+  if (
+    !value ||
+    value.includes("/") ||
+    value.includes("\\") ||
+    value.includes("..") ||
+    value.startsWith(".") ||
+    value.includes("\0")
+  ) {
+    throw new Error(`[Bible] Invalid ${label}: ${value.slice(0, 80)}`);
+  }
+  return value;
+}
+
 export function hasLocalBibleVault(): boolean {
   return getVaultPath() !== null;
 }
@@ -50,6 +69,7 @@ export function getBibleSections(): string[] {
 export function getBibleBooks(section: string): string[] {
   const vaultPath = getVaultPath();
   if (!vaultPath) return [];
+  assertSafeBibleSegment(section, "section");
   const sectionPath = path.join(vaultPath, section);
   if (!fs.existsSync(sectionPath)) {
     throw new Error(`[Bible] Section not found: ${section}`);
@@ -67,6 +87,8 @@ export function getBibleBooks(section: string): string[] {
 export function getBibleChapters(section: string, book: string): string[] {
   const vaultPath = getVaultPath();
   if (!vaultPath) return [];
+  assertSafeBibleSegment(section, "section");
+  assertSafeBibleSegment(book, "book");
   const bookPath = path.join(vaultPath, section, book);
   if (!fs.existsSync(bookPath)) {
     throw new Error(`[Bible] Book not found: ${section}/${book}`);
@@ -88,6 +110,9 @@ export function getBibleVerses(
 ): string[] {
   const vaultPath = getVaultPath();
   if (!vaultPath) return [];
+  assertSafeBibleSegment(section, "section");
+  assertSafeBibleSegment(book, "book");
+  assertSafeBibleSegment(chapter, "chapter");
   const chapterPath = path.join(vaultPath, section, book, chapter);
   if (!fs.existsSync(chapterPath)) {
     throw new Error(
@@ -143,6 +168,10 @@ export function getVerse(
       "[Bible] Local vault not configured. Set JEXXXUS_BIBLE_VAULT_PATH or use bible_query action=query for web lookup.",
     );
   }
+  assertSafeBibleSegment(section, "section");
+  assertSafeBibleSegment(book, "book");
+  assertSafeBibleSegment(chapter, "chapter");
+  assertSafeBibleSegment(verseFile, "verse file");
   const versePath = path.join(vaultPath, section, book, chapter, verseFile);
 
   if (!fs.existsSync(versePath)) {
