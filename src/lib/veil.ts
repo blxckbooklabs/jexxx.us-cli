@@ -437,6 +437,7 @@ async function fetchPublicRssArticles(force = false): Promise<VeilArticle[]> {
   const feedUrl = `${baseUrl}/feed.xml`;
   const response = await fetch(feedUrl, {
     headers: { Accept: "application/rss+xml, application/xml, text/xml" },
+    signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) {
     throw new Error(`[VEIL] Failed to fetch public feed (${response.status}): ${feedUrl}`);

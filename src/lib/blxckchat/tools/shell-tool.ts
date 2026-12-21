@@ -12,15 +12,18 @@ const execAsync = promisify(exec);
  */
 const BLOCKED_PATTERNS: RegExp[] = [
   /\brm\s+-(?=[a-z]*r)(?=[a-z]*f)[a-z]+\b/i, // rm -rf, rm -fr, rm -Rf, rm -rfv, etc.
+  /\brm\s+(?:.*\s)?(?:-[a-z]*r[a-z]*|--recursive)\b.*(?:-[a-z]*f[a-z]*|--force)\b/i, // rm -r -f, rm --recursive --force
+  /\brm\s+(?:.*\s)?(?:-[a-z]*f[a-z]*|--force)\b.*(?:-[a-z]*r[a-z]*|--recursive)\b/i, // rm -f -r, rm --force --recursive
+  /\bfind\b.*\s-delete\b/i,
   /\bdrop\s+(table|database|schema)\b/i,
   /\btruncate\s+table\b/i,
-  /\bgit\s+push\s+.*--force\b/i,
-  /\bgit\s+push\s+.*-f\b/i,
-  /\bsudo\b/i,
+  /\bgit\s+push\s+.*(--force|--force-with-lease|-f)\b/i,
+  /\bgit\s+push\s+\S+\s+\+\S+/i, // git push origin +main refspec force-push
+  /\b(sudo|doas)\b/i,
   /\bmkfs\b/i,
-  /\bdd\s+.*of=\/dev/i,
-  /curl.*\|\s*(sh|bash)\b/i,
-  /wget.*\|\s*(sh|bash)\b/i,
+  /\bdd\s+.*\bof=/i,
+  /curl.*\|\s*(sh|bash|zsh)\b/i,
+  /wget.*\|\s*(sh|bash|zsh)\b/i,
   />\s*\/dev\/(sd|nvme|disk)/i,
   /\b:\(\)\{.*:\|:.*&.*\};:/, // fork bomb
 ];

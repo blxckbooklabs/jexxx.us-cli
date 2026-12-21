@@ -16,6 +16,20 @@ import type { BlxckchatTool } from "./types.js";
 const MANAGED_ROOT = path.join(os.homedir(), ".jexxxus");
 const MANAGED_SUBDIRS = ["exports", "imports", "workspace"] as const;
 
+const BLOCKED_HOME_DIRS = [".ssh", ".aws", ".gnupg", ".kube", ".config/gh"] as const;
+const BLOCKED_BASENAMES = new Set([
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  "id_rsa",
+  "id_ed25519",
+  "id_ecdsa",
+  "id_dsa",
+  "credentials.json",
+  "shadow",
+  "passwd",
+]);
+
 function ensureManagedDirs(): void {
   for (const sub of MANAGED_SUBDIRS) {
     const dir = path.join(MANAGED_ROOT, sub);
@@ -25,9 +39,78 @@ function ensureManagedDirs(): void {
   }
 }
 
-function isInsideManagedRoot(resolved: string): boolean {
-  const rel = path.relative(MANAGED_ROOT, resolved);
+function isInsideDir(baseDir: string, targetPath: string): boolean {
+  const rel = path.relative(baseDir, targetPath);
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function isInsideManagedRoot(resolved: string): boolean {
+  return isInsideDir(MANAGED_ROOT, resolved);
+}
+
+function isInsideAllowedReadRoot(canonicalTarget: string): boolean {
+  for (const sub of MANAGED_SUBDIRS) {
+    if (isInsideDir(canonicalizePath(path.join(MANAGED_ROOT, sub)), canonicalTarget)) {
+      return true;
+    }
+  }
+  if (isInsideDir(canonicalizePath(process.cwd()), canonicalTarget)) return true;
+  return false;
+}
+
+/** Resolve symlinks on existing paths (or existing parent dir) to prevent symlink escapes. */
+function canonicalizePath(targetPath: string): string {
+  try {
+    return fs.realpathSync(targetPath);
+  } catch {
+    const parent = path.dirname(targetPath);
+    try {
+      return path.join(fs.realpathSync(parent), path.basename(targetPath));
+    } catch {
+      return path.resolve(targetPath);
+    }
+  }
+}
+
+/**
+ * Hard-block sensitive credential files and secret stores from LLM file tools
+ * (both reads and writes/edits, preventing credential theft and credentials.json tampering).
+ */
+export function getBlockedSensitivePathReason(resolvedPath: string): string | null {
+  const canonical = canonicalizePath(resolvedPath);
+  const canonicalHome = canonicalizePath(os.homedir());
+  const canonicalManaged = canonicalizePath(MANAGED_ROOT);
+  const base = path.basename(canonical).toLowerCase();
+
+  // Block ~/.jexxxus/credentials.json (and any credentials*.json inside ~/.jexxxus)
+  if (isInsideDir(canonicalManaged, canonical) && /^credentials.*\.json$/i.test(base)) {
+    return "access to ~/.jexxxus credentials files is blocked";
+  }
+
+  // Block .env and .env.* (allow .env.example / .env.sample / .env.template)
+  if (
+    base === ".env" ||
+    (base.startsWith(".env.") &&
+      base !== ".env.example" &&
+      base !== ".env.sample" &&
+      base !== ".env.template")
+  ) {
+    return "access to .env files is blocked";
+  }
+
+  // Block well-known secret directories under $HOME
+  for (const dirName of BLOCKED_HOME_DIRS) {
+    if (isInsideDir(canonicalizePath(path.join(canonicalHome, dirName)), canonical)) {
+      return `access to ~/${dirName} is blocked`;
+    }
+  }
+
+  // Block sensitive credential basenames & private key extensions
+  if (BLOCKED_BASENAMES.has(base) || base.endsWith(".pem") || base.endsWith(".key")) {
+    return `access to sensitive credential file (${base}) is blocked`;
+  }
+
+  return null;
 }
 
 function resolvePath(rawPath: string): { resolved: string; managed: boolean } {
@@ -46,10 +129,9 @@ export const readLocalFileTool: BlxckchatTool = {
   name: "read_local_file",
   description:
     "Read a local file's contents. Relative paths resolve inside " +
-    "~/.jexxxus/workspace; absolute paths anywhere on disk are also allowed " +
-    "for reading (e.g. a previous export in a custom folder), but writes/edits " +
-    "to paths outside ~/.jexxxus still require the same confirmation as any " +
-    "other write.",
+    "~/.jexxxus/workspace. Reads are restricted to ~/.jexxxus/{exports,imports,workspace} " +
+    "and the current working directory; sensitive credential paths (.env, ~/.ssh, ~/.aws, " +
+    "credentials.json, private keys) are always blocked.",
   parameters: {
     type: "object",
     properties: {
@@ -63,14 +145,25 @@ export const readLocalFileTool: BlxckchatTool = {
     if (!rawPath) return "Error: path is required.";
     ensureManagedDirs();
     const { resolved } = resolvePath(rawPath);
-    if (!fs.existsSync(resolved)) {
+    const canonical = canonicalizePath(resolved);
+    const blockedReason = getBlockedSensitivePathReason(canonical);
+    if (blockedReason) {
+      return `Error: ${blockedReason}.`;
+    }
+    if (!isInsideAllowedReadRoot(canonical)) {
+      return (
+        `Error: read_local_file is restricted to ~/.jexxxus/{exports,imports,workspace} ` +
+        `and the current working directory (refused: ${resolved}).`
+      );
+    }
+    if (!fs.existsSync(canonical)) {
       return `Error: file not found at ${resolved}.`;
     }
-    const stat = fs.statSync(resolved);
+    const stat = fs.statSync(canonical);
     if (stat.size > MAX_READ_BYTES) {
       return `Error: file is ${stat.size} bytes, exceeds the ${MAX_READ_BYTES}-byte read limit.`;
     }
-    return fs.readFileSync(resolved, "utf-8");
+    return fs.readFileSync(canonical, "utf-8");
   },
 };
 
@@ -81,7 +174,7 @@ export const writeLocalFileTool: BlxckchatTool = {
     "paths resolve inside ~/.jexxxus/workspace. Absolute paths outside " +
     "~/.jexxxus are allowed (e.g. a user-specified export folder) but the " +
     "confirmation prompt will flag that the destination is outside the " +
-    "managed directory.",
+    "managed directory. Sensitive credential paths are always blocked.",
   parameters: {
     type: "object",
     properties: {
@@ -97,6 +190,10 @@ export const writeLocalFileTool: BlxckchatTool = {
     if (!rawPath) return "Error: path is required.";
     ensureManagedDirs();
     const { resolved, managed } = resolvePath(rawPath);
+    const blockedReason = getBlockedSensitivePathReason(resolved);
+    if (blockedReason) {
+      return `Error: ${blockedReason}.`;
+    }
     const dir = path.dirname(resolved);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -133,6 +230,10 @@ export const editLocalFileTool: BlxckchatTool = {
     if (!oldText) return "Error: oldText is required.";
     ensureManagedDirs();
     const { resolved, managed } = resolvePath(rawPath);
+    const blockedReason = getBlockedSensitivePathReason(resolved);
+    if (blockedReason) {
+      return `Error: ${blockedReason}.`;
+    }
     if (!fs.existsSync(resolved)) {
       return `Error: file not found at ${resolved}.`;
     }

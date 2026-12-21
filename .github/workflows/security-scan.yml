@@ -6,12 +6,15 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   gitleaks:
     name: Detect secrets in commit history
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
 
@@ -26,7 +29,7 @@ jobs:
     name: Check for hardcoded dev paths
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Scan for hardcoded machine paths
         run: |
@@ -43,7 +46,7 @@ jobs:
     name: Block .env file commits
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
 
@@ -59,14 +62,18 @@ jobs:
     name: Scan for Supabase/API keys
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Check for exposed keys in source
         run: |
-          # Fail if any actual API key patterns found (not env var references)
-          if grep -r "SUPABASE_KEY=\|sk_live_\|sk_test_\|Bearer sk_" \
-            src --include="*.ts" --include="*.tsx" --include="*.json" \
-            | grep -v "\.env\.example" | grep -v "process.env" | grep -v "//" ; then
+          # Fail if any actual API key literals are found across the repository
+          if grep -rnE "SUPABASE_KEY=eyJ|sk_live_[A-Za-z0-9]+|sk_test_[A-Za-z0-9]+|Bearer sk_[A-Za-z0-9]+" \
+            . \
+            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist \
+            --exclude=".env.example" --exclude="package-lock.json" \
+            --include="*.ts" --include="*.tsx" --include="*.js" --include="*.mjs" \
+            --include="*.cjs" --include="*.json" --include="*.yml" --include="*.yaml" \
+            --include="*.sh"; then
             echo "❌ ERROR: Found hardcoded API keys"
             exit 1
           fi

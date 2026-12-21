@@ -17,23 +17,15 @@ const CLI_PACKAGE_ROOT = path.resolve(__dirname, "..", "..", "..", "..");
  * Divinities resolution strategy (priority order):
  * 1. JEXXXUS_OBSIDIAN_PERSONAS_PATH or DIVINITIES_VAULT_PATH (explicit override)
  * 2. Bundled data/ in the CLI package (if Personas/ exists)
- * 3. Monorepo sibling jexxx.us-obsidian/Divinities (walk up from cwd + CLI root)
+ * 3. Monorepo sibling jexxx.us-obsidian/Divinities relative to CLI_PACKAGE_ROOT only
+ *    (never walks process.cwd(), preventing untrusted working directories from
+ *    injecting arbitrary markdown as agent system prompts)
  */
 function discoverMonorepoDivinitiesPaths(): string[] {
-  const candidates: string[] = [
+  return [
     path.join(CLI_PACKAGE_ROOT, "..", "jexxx.us-obsidian", "Divinities"),
     path.join(CLI_PACKAGE_ROOT, "jexxx.us-obsidian", "Divinities"),
   ];
-
-  let dir = process.cwd();
-  for (let depth = 0; depth < 8; depth++) {
-    candidates.push(path.join(dir, "jexxx.us-obsidian", "Divinities"));
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-
-  return candidates;
 }
 
 export function getDivinitiesSearchPaths(): string[] {

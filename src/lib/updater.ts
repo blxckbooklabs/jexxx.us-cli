@@ -171,33 +171,14 @@ async function fetchGithubLatest(): Promise<{ version: string; releaseUrl: strin
   }
 }
 
-async function fetchMainPackageJson(): Promise<{ version: string; releaseUrl: string } | null> {
-  try {
-    const res = await fetch(`https://raw.githubusercontent.com/${REPO_SLUG}/main/package.json`, {
-      headers: { "User-Agent": "jexxxus-cli-updater" },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) return null;
-    const pkg = (await res.json()) as { version?: string };
-    if (!pkg.version) return null;
-    return {
-      version: pkg.version.trim(),
-      releaseUrl: `https://github.com/${REPO_SLUG}`,
-    };
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Pick the newest version across npm `latest`, GitHub Releases, and main
- * package.json. npm's `latest` dist-tag can lag (or stick) while tagged
- * GitHub releases and installable versioned packages are already out —
- * end users must still see the real newest build.
+ * Pick the newest version across published release channels (npm `latest` and
+ * tagged GitHub Releases). Raw `main` branch package.json is intentionally
+ * excluded so unreviewed/untagged commits on `main` never trigger auto-updates.
  */
 async function fetchLatestVersionFromRegistry(): Promise<{ version: string; releaseUrl: string } | null> {
   const candidates = (
-    await Promise.all([fetchNpmLatest(), fetchGithubLatest(), fetchMainPackageJson()])
+    await Promise.all([fetchNpmLatest(), fetchGithubLatest()])
   ).filter((c): c is { version: string; releaseUrl: string } => Boolean(c?.version));
 
   if (candidates.length === 0) return null;
@@ -381,6 +362,17 @@ export async function maybeAutoUpdateOnStartup(argv: string[]): Promise<boolean>
   const current = getCurrentVersion();
   if (!pending || !isNewerVersion(pending.version, current)) {
     if (pending) clearPendingUpdate();
+    return false;
+  }
+
+  // Never silently git-pull + npm-install + build unreviewed main code on startup.
+  if (detectInstallMethod() === "git-clone") {
+    clearPendingUpdate();
+    console.log(
+      chalk.hex("#FF1A8C")(
+        `✦ JEXXXUS | CLI v${pending.version} available (current v${current}). Run \`jexxxus update\` to pull and rebuild.`,
+      ),
+    );
     return false;
   }
 

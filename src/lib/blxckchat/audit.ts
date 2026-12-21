@@ -13,25 +13,48 @@ export interface AuditEntry {
   resultPreview?: string;
 }
 
-/** Redact PII from tool arguments before logging (file paths, vault terms, user IDs). */
+const SENSITIVE_ARG_KEYS = new Set([
+  "contactName",
+  "asUserId",
+  "playlistName",
+  "notes",
+  "content",
+  "message",
+  "body",
+  "context",
+  "phone",
+  "email",
+  "newText",
+  "oldText",
+  "caption",
+  "command",
+]);
+
+const REDACT_PREVIEW_TOOLS = new Set([
+  "account_query",
+  "get_contact_message_history",
+  "read_local_file",
+  "list_feed_posts",
+  "get_vault_asset_details",
+]);
+
+/** Redact PII from tool arguments before logging (file paths, vault terms, user IDs, free-text payloads). */
 function redactArguments(
   toolName: string,
   args: Record<string, unknown>,
 ): Record<string, unknown> {
-  const redacted = { ...args };
+  const redacted: Record<string, unknown> = {};
 
-  if (toolName === "account_query") {
-    if (redacted.contactName) redacted.contactName = "[REDACTED]";
-    if (redacted.asUserId) redacted.asUserId = "[REDACTED]";
-    if (redacted.playlistName) redacted.playlistName = "[REDACTED]";
+  for (const [key, value] of Object.entries(args)) {
+    if (SENSITIVE_ARG_KEYS.has(key) && value !== undefined && value !== null && value !== "") {
+      redacted[key] = "[REDACTED]";
+    } else {
+      redacted[key] = value;
+    }
   }
 
   if (toolName === "bible_query" && redacted.query) {
     redacted.query = "[REDACTED]";
-  }
-
-  if (toolName === "run_shell" && redacted.command) {
-    redacted.command = "[REDACTED]";
   }
 
   return redacted;
@@ -42,11 +65,16 @@ export function recordAudit(entry: Omit<AuditEntry, "timestamp">): void {
   if (!ensureJexxxusDir()) return;
 
   const redactedArgs = redactArguments(entry.toolName, entry.arguments);
+  const redactedPreview =
+    entry.resultPreview !== undefined && REDACT_PREVIEW_TOOLS.has(entry.toolName)
+      ? "[REDACTED]"
+      : entry.resultPreview;
 
   const fullEntry: AuditEntry = {
     timestamp: new Date().toISOString(),
     ...entry,
     arguments: redactedArgs,
+    ...(redactedPreview !== undefined ? { resultPreview: redactedPreview } : {}),
   };
 
   try {

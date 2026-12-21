@@ -6,15 +6,16 @@ on:
       - "v*"
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -67,7 +68,17 @@ jobs:
           # Wait briefly for npm CDN propagation
           sleep 10
           SHA256=$(curl -fsSL "$TARBALL_URL" | sha256sum | awk '{print $1}')
-          git clone "https://x-access-token:${TAP_TOKEN}@github.com/blxckbooklabs/homebrew-tap.git" /tmp/homebrew-tap
+          ASKPASS=$(mktemp)
+          trap 'rm -f "$ASKPASS"' EXIT
+          chmod 700 "$ASKPASS"
+          cat <<'EOF' > "$ASKPASS"
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' "x-access-token" ;;
+            *Password*) printf '%s\n' "$TAP_TOKEN" ;;
+          esac
+          EOF
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS" git clone "https://github.com/blxckbooklabs/homebrew-tap.git" /tmp/homebrew-tap
           cd /tmp/homebrew-tap
           sed -i "s|url \".*\"|url \"${TARBALL_URL}\"|" Formula/jexxxus.rb
           sed -i "s|sha256 \".*\"|sha256 \"${SHA256}\"|" Formula/jexxxus.rb
@@ -75,4 +86,4 @@ jobs:
           git config user.email "bot@jexxx.us"
           git add Formula/jexxxus.rb
           git commit -m "chore(formula): bump jexxxus to v${VERSION}" || exit 0
-          git push origin main
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS" git push origin main

@@ -102,3 +102,32 @@ test("write_local_file flags an absolute path outside ~/.jexxxus", async () => {
     if (fs.existsSync(outsidePath)) fs.unlinkSync(outsidePath);
   }
 });
+
+test("read_local_file blocks sensitive credential paths and arbitrary outside paths", async () => {
+  const credsRes = await readLocalFileTool.execute({ path: "~/.jexxxus/credentials.json" });
+  assert.match(credsRes, /blocked/i);
+
+  const envRes = await readLocalFileTool.execute({ path: ".env" });
+  assert.match(envRes, /blocked/i);
+
+  const sshRes = await readLocalFileTool.execute({ path: "~/.ssh/id_rsa" });
+  assert.match(sshRes, /blocked/i);
+
+  const outsideRes = await readLocalFileTool.execute({ path: "/etc/hosts" });
+  assert.match(outsideRes, /restricted/i);
+});
+
+test("write_local_file and edit_local_file block ~/.jexxxus/credentials.json", async () => {
+  const writeRes = await writeLocalFileTool.execute({
+    path: "~/.jexxxus/credentials.json",
+    content: "{}",
+  });
+  assert.match(writeRes, /blocked/i);
+
+  const editRes = await editLocalFileTool.execute({
+    path: "~/.jexxxus/credentials.json",
+    oldText: "a",
+    newText: "b",
+  });
+  assert.match(editRes, /blocked/i);
+});

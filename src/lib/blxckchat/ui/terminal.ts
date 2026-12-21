@@ -114,9 +114,9 @@ export async function startTerminalChat(
     try {
       const { join } = await import("node:path");
       const { homedir } = await import("node:os");
-      const { writeFileSync, mkdirSync } = await import("node:fs");
+      const { writeFileSync, mkdirSync, chmodSync } = await import("node:fs");
       const dir = join(homedir(), ".jexxxus");
-      mkdirSync(dir, { recursive: true });
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
       const filePath = join(dir, `session-export-${Date.now()}.json`);
       const data = JSON.stringify(
         {
@@ -130,7 +130,12 @@ export async function startTerminalChat(
         null,
         2,
       );
-      writeFileSync(filePath, data, "utf-8");
+      writeFileSync(filePath, data, { encoding: "utf-8", mode: 0o600 });
+      try {
+        chmodSync(filePath, 0o600);
+      } catch {
+        // Best-effort on filesystems that ignore chmod
+      }
       tui.statusBar.setMessage(`Session exported → ${filePath}`);
       return filePath;
     } catch {
@@ -1060,7 +1065,8 @@ export async function startTerminalChat(
     onEscape: handleEscapeCb,
     onAbort: handleAbort,
     onExit: requestExit,
-    onConfirmTool: async () => true,
+    // Fail-closed default; createDyeTui overrides this with the interactive confirm dialog.
+    onConfirmTool: async () => false,
     onExportSession: () => exportSession(),
     onNewSession: newSession,
     onToggleHotkeys: () => tui.store.setHotkeysVisible(true),

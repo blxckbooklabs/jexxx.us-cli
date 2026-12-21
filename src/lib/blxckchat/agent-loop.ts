@@ -316,10 +316,21 @@ export async function runAgent(
 ): Promise<AgentTurnResult> {
   const confirm = options.confirmToolCall ?? defaultConfirmToolCall;
   const useCustomStream = Boolean(options.onStream);
-  const trimmedHistory =
+  const rawTrimmedHistory =
     history.length > MAX_HISTORY_MESSAGES
       ? history.slice(history.length - MAX_HISTORY_MESSAGES)
       : history;
+  // Drop any leading `tool` messages orphaned by the slice boundary so providers
+  // (Anthropic/OpenAI) never receive a tool_result without its preceding tool_use.
+  let firstSafeIdx = 0;
+  while (
+    firstSafeIdx < rawTrimmedHistory.length &&
+    rawTrimmedHistory[firstSafeIdx]?.role === "tool"
+  ) {
+    firstSafeIdx++;
+  }
+  const trimmedHistory =
+    firstSafeIdx > 0 ? rawTrimmedHistory.slice(firstSafeIdx) : rawTrimmedHistory;
 
   const routingOptions: KingdomRoutingOptions = {
     conversationContext: extractRoutingContextFromHistory(trimmedHistory),

@@ -158,9 +158,40 @@ export async function fetchLiveMusicCatalog(force = false): Promise<MusicCatalog
   return [...MUSIC_CATALOG];
 }
 
+const ALLOWED_MUSIC_PUBLIC_HOSTS = new Set([
+  "music.jexxx.us",
+  "localhost",
+  "127.0.0.1",
+]);
+
+export function assertAllowedMusicPublicBaseUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`[Music] Invalid public base URL: ${rawUrl}`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback = host === "localhost" || host === "127.0.0.1";
+  if (!isLoopback && parsed.protocol !== "https:") {
+    throw new Error("[Music] Public Music base URL must use HTTPS.");
+  }
+  if (isLoopback && parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("[Music] Public Music base URL must use HTTP or HTTPS.");
+  }
+  if (!ALLOWED_MUSIC_PUBLIC_HOSTS.has(host)) {
+    throw new Error(
+      `[Music] Public base URL host not allowed: ${parsed.hostname}. ` +
+        "Only music.jexxx.us (or localhost for dev) is permitted.",
+    );
+  }
+  return rawUrl.replace(/\/+$/, "");
+}
+
 export function getMusicPublicBaseUrl(): string {
   const raw = process.env.MUSIC_PUBLIC_BASE_URL?.trim();
-  return raw && raw.startsWith("http") ? raw.replace(/\/+$/, "") : MUSIC_DEFAULT_BASE_URL;
+  if (!raw) return MUSIC_DEFAULT_BASE_URL;
+  return assertAllowedMusicPublicBaseUrl(raw);
 }
 
 export function getMusicPublicEndpoints(

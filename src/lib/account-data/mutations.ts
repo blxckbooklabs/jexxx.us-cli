@@ -967,13 +967,30 @@ export async function respondToDateInvite(
     };
   }
 
+  if (invite.status !== "pending") {
+    return {
+      ok: false,
+      message: `Date invitation "${invite.title}" is already ${String(invite.status ?? "processed")} and cannot be modified again.`,
+    };
+  }
+
   if (!accept) {
-    const { error } = await vault.client
+    const { data: updated, error } = await vault.client
       .from("event_invites")
       .update({ status: "declined", updated_at: new Date().toISOString() })
-      .eq("id", inviteId);
+      .eq("id", inviteId)
+      .eq("invitee_user_id", vault.effectiveUserId)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
     if (error) {
       return { ok: false, message: `Failed to decline invite: ${error.message}` };
+    }
+    if (!updated) {
+      return {
+        ok: false,
+        message: `Date invitation "${invite.title}" is no longer pending.`,
+      };
     }
     return {
       ok: true,
@@ -1012,6 +1029,25 @@ export async function respondToDateInvite(
     });
   }
 
+  // Atomically claim the pending invite before inserting side-effect rows to prevent double-accept.
+  const { data: claimed, error: statusErr } = await vault.client
+    .from("event_invites")
+    .update({ status: "accepted", updated_at: new Date().toISOString() })
+    .eq("id", inviteId)
+    .eq("invitee_user_id", vault.effectiveUserId)
+    .eq("status", "pending")
+    .select("id")
+    .maybeSingle();
+  if (statusErr) {
+    return { ok: false, message: `Failed to mark invite accepted: ${statusErr.message}` };
+  }
+  if (!claimed) {
+    return {
+      ok: false,
+      message: `Date invitation "${invite.title}" is no longer pending.`,
+    };
+  }
+
   const { data: insertedEvent, error: eventErr } = await vault.client
     .from("contact_events")
     .insert({
@@ -1027,14 +1063,6 @@ export async function respondToDateInvite(
     .single();
   if (eventErr) {
     return { ok: false, message: `Failed to log accepted date: ${eventErr.message}` };
-  }
-
-  const { error: statusErr } = await vault.client
-    .from("event_invites")
-    .update({ status: "accepted", updated_at: new Date().toISOString() })
-    .eq("id", inviteId);
-  if (statusErr) {
-    return { ok: false, message: `Failed to mark invite accepted: ${statusErr.message}` };
   }
 
   await vault.client.rpc("restore_relationship", {

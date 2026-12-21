@@ -69,8 +69,10 @@ async function startReadlineFallback(
     prompt: chalk.cyan("you> "),
   });
 
-  rl.prompt();
-  rl.on("line", async (line: string) => {
+  let inFlight = false;
+  const pendingLines: string[] = [];
+
+  const handleLine = async (line: string): Promise<void> => {
     const trimmed = line.trim();
     if (isSpuriousMouseInput(trimmed)) {
       rl.prompt();
@@ -146,6 +148,27 @@ async function startReadlineFallback(
       );
     }
     rl.prompt();
+  };
+
+  const drainQueue = async (): Promise<void> => {
+    if (inFlight) return;
+    inFlight = true;
+    rl.pause();
+    try {
+      while (pendingLines.length > 0) {
+        const nextLine = pendingLines.shift()!;
+        await handleLine(nextLine);
+      }
+    } finally {
+      inFlight = false;
+      rl.resume();
+    }
+  };
+
+  rl.prompt();
+  rl.on("line", (line: string) => {
+    pendingLines.push(line);
+    void drainQueue();
   });
 
   rl.on("close", () => {

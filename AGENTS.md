@@ -152,12 +152,16 @@ Owned by the JEXXXUS platform / tooling team.
   web UI for existing duplicates rather than attempting `update_contact` + `delete_contact` as a
   workaround, which would reproduce the same bug class.
 - **BLXCKCHAT local file tools (`tools/local-file-tools.ts`):** `read_local_file`/
-  `write_local_file`/`edit_local_file` default relative paths to `~/.jexxxus/workspace`; absolute
-  paths outside `~/.jexxxus` are permitted but flagged in the tool's return message. `edit_local_file`
-  requires an exact, unique `oldText` match (pi/opencode parity) — refuses on zero or multiple
-  matches rather than guessing. These are intentionally narrow (vault-data roundtrip use case), not
-  general filesystem access — do not widen scope to arbitrary project/code editing without
-  revisiting "not a general coding agent" in the system prompt. Tests: `blxckchat-local-file-tools.test.ts`.
+  `write_local_file`/`edit_local_file` default relative paths to `~/.jexxxus/workspace`.
+  `read_local_file` is restricted to `~/.jexxxus/{exports,imports,workspace}` and `process.cwd()`;
+  `write_local_file`/`edit_local_file` still allow absolute paths outside `~/.jexxxus` (confirmation-gated
+  and flagged in the return message). Sensitive credential paths (`~/.jexxxus/credentials.json`,
+  `.env*`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, private keys) are hard-blocked across all
+  three tools (with symlink canonicalization). `edit_local_file` requires an exact, unique `oldText`
+  match (pi/opencode parity) — refuses on zero or multiple matches rather than guessing. These are
+  intentionally narrow (vault-data roundtrip use case), not general filesystem access — do not widen
+  scope to arbitrary project/code editing without revisiting "not a general coding agent" in the
+  system prompt. Tests: `blxckchat-local-file-tools.test.ts`.
 - BLXCKCHAT kingdom/garden routing (`src/lib/blxckchat/kingdom-routing.ts`) plans multi-tool replies:
   thematic TV/VEIL asks also get `companionVerses` (explicit Book Ch:V refs) and `tvSearchQuery`
   (e.g. `Forgive Me Father`) — never pass series titles as bible queries. `garden-prefetch.ts`

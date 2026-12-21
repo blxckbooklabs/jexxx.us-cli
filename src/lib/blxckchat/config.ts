@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as readline from "readline";
+import { Writable } from "stream";
 import type { ProviderName } from "./providers/types.js";
 import {
   defaultModelFor,
@@ -234,6 +235,31 @@ function prompt(question: string): Promise<string> {
   });
 }
 
+function promptSecret(question: string): Promise<string> {
+  let muted = false;
+  const mutedStdout = new Writable({
+    write(chunk, encoding, callback) {
+      if (!muted) {
+        process.stdout.write(chunk, encoding);
+      }
+      callback();
+    },
+  });
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: mutedStdout,
+    terminal: Boolean(process.stdin.isTTY),
+  });
+  return new Promise((resolve) => {
+    rl.question(question, (answer) => {
+      rl.close();
+      if (process.stdin.isTTY) process.stdout.write("\n");
+      resolve(answer.trim());
+    });
+    muted = true;
+  });
+}
+
 export interface ConnectProviderInput {
   catalogId: string;
   apiKey?: string;
@@ -301,7 +327,7 @@ export async function runConfigureFlow(): Promise<void> {
       }
     }
     if (!apiKey) {
-      apiKey = await prompt(`${entry.label} API key: `);
+      apiKey = await promptSecret(`${entry.label} API key: `);
       if (!apiKey) throw new Error("API key is required.");
     }
   }

@@ -313,11 +313,27 @@ export function defaultModelFor(entry: ProviderCatalogEntry): string {
   return entry.suggestedModels[0] ?? "gpt-4o";
 }
 
+export function validateProviderBaseUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid provider base URL: ${rawUrl}`);
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Provider base URL must use http:// or https:// (got ${parsed.protocol})`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Provider base URL must not embed credentials.");
+  }
+  return rawUrl.replace(/\/+$/, "");
+}
+
 export function resolveBaseUrl(
   entry: ProviderCatalogEntry,
   override?: string,
 ): string | undefined {
   const trimmed = override?.trim();
-  if (trimmed) return trimmed;
+  if (trimmed) return validateProviderBaseUrl(trimmed);
   return entry.baseUrl;
 }

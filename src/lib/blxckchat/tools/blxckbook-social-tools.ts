@@ -1,3 +1,4 @@
+import * as crypto from "crypto";
 import type { BlxckchatTool } from "./types.js";
 import {
   resolveAuthenticatedAccountSession,
@@ -297,7 +298,7 @@ export const sendContactMessageTool: BlxckchatTool = {
     }
 
     if (matchedContact) {
-      const id = `sim-u-${Date.now()}`;
+      const id = `sim-u-${crypto.randomUUID()}`;
       const nowIso = new Date().toISOString();
       const { error: simErr } = await blxckbook
         .from("simulated_chat_messages")
@@ -661,19 +662,28 @@ export const manageVaultAssetCliTool: BlxckchatTool = {
     if (action === "delete") {
       const assetId = String(args.assetId || "").trim();
       if (!assetId) return "Error: assetId is required.";
-      const { data: existing, error: readErr } = await blxckbook
+      // Delete and capture storage_path atomically to avoid TOCTOU races.
+      const { data: deleted, error } = await blxckbook
         .from("vault_assets")
-        .select("id, storage_path")
+        .delete()
         .eq("id", assetId)
         .eq("user_id", userId)
+        .select("id, storage_path")
         .maybeSingle();
-      if (readErr) return `Error: ${readErr.message}`;
-      if (!existing) return "Error: Asset not found for this account.";
-      const storagePath = String((existing as { storage_path?: string }).storage_path || "");
-      const { error } = await blxckbook.from("vault_assets").delete().eq("id", assetId).eq("user_id", userId);
       if (error) return `Error deleting vault asset: ${error.message}`;
+      if (!deleted) return "Error: Asset not found for this account.";
+      const storagePath = String((deleted as { storage_path?: string }).storage_path || "");
       if (storagePath.startsWith(`${userId}/`)) {
-        await blxckbook.storage.from("vault-media").remove([storagePath]);
+        // Only remove storage object if no other vault_assets row still references it.
+        const { data: refs } = await blxckbook
+          .from("vault_assets")
+          .select("id")
+          .eq("user_id", userId)
+          .eq("storage_path", storagePath)
+          .limit(1);
+        if (!refs || refs.length === 0) {
+          await blxckbook.storage.from("vault-media").remove([storagePath]);
+        }
       }
       return JSON.stringify({ ok: true, assetId, action });
     }

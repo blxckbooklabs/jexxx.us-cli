@@ -1,4 +1,4 @@
-import { exec } from "child_process";
+import { spawn } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -6,13 +6,59 @@ import * as crypto from "crypto";
 import * as readline from "readline";
 import chalk from "chalk";
 
+const ALLOWED_SECURE_HOSTS = new Set([
+  "secure.jexxx.us",
+  "localhost",
+  "127.0.0.1",
+  "::1",
+]);
+
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+}
+
+/**
+ * Validate a secure.jexxx.us base URL override.
+ * Allows https://secure.jexxx.us (and https://*.jexxx.us) plus loopback for local dev/tests.
+ */
+export function assertAllowedSecureBaseUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`[AUTH] Invalid JEXXXUS_SECURE_URL: ${rawUrl}`);
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const loopback = isLoopbackHost(host);
+  if (!loopback && parsed.protocol !== "https:") {
+    throw new Error("[AUTH] JEXXXUS_SECURE_URL must use HTTPS.");
+  }
+  if (loopback && parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("[AUTH] JEXXXUS_SECURE_URL must use HTTP or HTTPS.");
+  }
+  const allowed =
+    ALLOWED_SECURE_HOSTS.has(host) ||
+    host.endsWith(".jexxx.us");
+  if (!allowed) {
+    throw new Error(
+      `[AUTH] JEXXXUS_SECURE_URL host not allowed: ${parsed.hostname}. ` +
+        "Only *.jexxx.us (or localhost/127.0.0.1 for dev) is permitted.",
+    );
+  }
+
+  return rawUrl.replace(/\/+$/, "");
+}
+
 /**
  * Overridable for local dev/testing against a non-production secure.jexxx.us
  * deploy. Read lazily (not as a module-load-time constant) so tests can set
  * JEXXXUS_SECURE_URL after this module has already been imported.
  */
 export function getSecureBaseUrl(): string {
-  return process.env.JEXXXUS_SECURE_URL?.trim() || "https://secure.jexxx.us";
+  const raw = process.env.JEXXXUS_SECURE_URL?.trim();
+  if (!raw) return "https://secure.jexxx.us";
+  return assertAllowedSecureBaseUrl(raw);
 }
 
 export interface Credentials {
@@ -147,14 +193,14 @@ export function deleteCredentials(): void {
 }
 
 /**
- * Generate a random device code (6-8 character alphanumeric)
+ * Generate a cryptographically random device code (8 character alphanumeric)
  */
 export function generateDeviceCode(): string {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
   const length = 8;
   let code = "";
   for (let i = 0; i < length; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+    code += chars[crypto.randomInt(0, chars.length)];
   }
   return code;
 }
@@ -394,15 +440,25 @@ export async function runInteractiveDeviceLogin(): Promise<Credentials> {
 /** Open the secure.jexxx.us device consent page in the system browser. */
 export function openDeviceAuthBrowser(verificationUrl: string): void {
   try {
-    const openCommand =
+    // Validate scheme and host before passing URL to OS launcher (no shell interpolation).
+    const validatedUrl = assertAllowedSecureBaseUrl(verificationUrl);
+    const [cmd, args]: [string, string[]] =
       process.platform === "darwin"
-        ? "open"
+        ? ["open", [validatedUrl]]
         : process.platform === "win32"
-          ? "start"
-          : "xdg-open";
-    exec(`${openCommand} "${verificationUrl}"`);
+          ? ["rundll32.exe", ["url.dll,FileProtocolHandler", validatedUrl]]
+          : ["xdg-open", [validatedUrl]];
+    const child = spawn(cmd, args, {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    child.on("error", () => {
+      // Headless / SSH — user opens the URL manually
+    });
+    child.unref();
   } catch {
-    // Headless / SSH — user opens the URL manually
+    // Headless / SSH or invalid URL — user opens the URL manually
   }
 }
 
@@ -517,6 +573,10 @@ export async function refreshAccessTokenViaServer(
 
   const data = (await response.json()) as TokenResponse;
   const existing = loadCredentials({ quiet: true }) ?? {};
+  const validExpiresAt =
+    typeof data.expiresAt === "string" && !Number.isNaN(Date.parse(data.expiresAt))
+      ? data.expiresAt
+      : new Date(Date.now() + 60_000).toISOString();
 
   return credentialsFromAuthResponse(
     {
@@ -527,7 +587,7 @@ export async function refreshAccessTokenViaServer(
       imageUrl: data.imageUrl,
       accessToken: data.accessToken,
       refreshToken,
-      expiresAt: data.expiresAt,
+      expiresAt: validExpiresAt,
     },
     existing,
   );
