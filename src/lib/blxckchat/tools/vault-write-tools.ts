@@ -1,6 +1,29 @@
 import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 
 import type { BlxckchatTool } from "./types.js";
+import { getBlockedSensitivePathReason } from "./local-file-tools.js";
+
+const MANAGED_ROOT_DIR = path.join(os.homedir(), ".jexxxus");
+const EXPORTS_ROOT = path.join(MANAGED_ROOT_DIR, "exports");
+const ALLOWED_SYNC_ROOTS = ["exports", "imports", "workspace"].map((sub) =>
+  path.join(MANAGED_ROOT_DIR, sub),
+);
+
+function isPathWithin(baseDir: string, targetPath: string): boolean {
+  const rel = path.relative(baseDir, targetPath);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function resolveContainedPath(rawPath: string, rootDir: string): string {
+  const expanded = rawPath.startsWith("~")
+    ? path.join(os.homedir(), rawPath.slice(1))
+    : rawPath;
+  return path.isAbsolute(expanded)
+    ? path.normalize(expanded)
+    : path.join(rootDir, expanded);
+}
 import {
   resolveAuthenticatedAccountSession,
   type AuthenticatedAccountSession,
@@ -778,7 +801,16 @@ export const exportVaultTool: BlxckchatTool = {
     const target = (args.target as VaultExportTarget | undefined) ?? "all";
     const destinationDir = typeof args.destinationDir === "string" ? args.destinationDir : undefined;
 
-    const result = await exportVaultToDisk(target, destinationDir);
+    let resolvedDestination: string | undefined;
+    if (destinationDir) {
+      const candidate = resolveContainedPath(destinationDir, EXPORTS_ROOT);
+      if (!isPathWithin(EXPORTS_ROOT, candidate)) {
+        return `Error: export_vault destination must be inside ${EXPORTS_ROOT}.`;
+      }
+      resolvedDestination = candidate;
+    }
+
+    const result = await exportVaultToDisk(target, resolvedDestination);
     if (result.error) return `Error: ${result.error}`;
     return `Exported to: ${result.paths.join(", ")}`;
   },
@@ -803,11 +835,17 @@ export const syncExportFileTool: BlxckchatTool = {
   async execute(args: Record<string, unknown>): Promise<string> {
     const filePath = String(args.filePath ?? "").trim();
     if (!filePath) return "Error: filePath is required.";
-    if (!fs.existsSync(filePath)) return `Error: file not found at ${filePath}.`;
+    const resolvedFile = resolveContainedPath(filePath, EXPORTS_ROOT);
+    if (!ALLOWED_SYNC_ROOTS.some((root) => isPathWithin(root, resolvedFile))) {
+      return "Error: sync_export_file is restricted to ~/.jexxxus/{exports,imports,workspace}.";
+    }
+    const blockedReason = getBlockedSensitivePathReason(resolvedFile);
+    if (blockedReason) return `Error: ${blockedReason}.`;
+    if (!fs.existsSync(resolvedFile)) return `Error: file not found at ${resolvedFile}.`;
 
     let payload: unknown;
     try {
-      payload = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+      payload = JSON.parse(fs.readFileSync(resolvedFile, "utf-8"));
     } catch {
       return "Error: file is not valid JSON.";
     }
