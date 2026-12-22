@@ -38,7 +38,8 @@ test("letter p inserts text and is not a paste shortcut", () => {
 
 test("insertModalLinePaste replaces selection", () => {
   const input = createModalLineInput("old-name");
-  input.handleKey("", { name: "a", ctrl: true });
+  // Select the whole word backwards (Option/Ctrl+Shift+Left), then paste over it.
+  input.handleKey("", { name: "left", meta: true, shift: true });
   insertModalLinePaste(input, "new-name");
   assert.equal(input.getText(), "new-name");
 });

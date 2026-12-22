@@ -88,7 +88,9 @@ describe("provider model discovery", () => {
     globalThis.fetch = (async () => new Response("error", { status: 500 })) as typeof fetch;
 
     const models = await listModelsForProvider("xai");
-    assert.ok(models.includes("grok-2-latest"));
+    assert.ok(models.includes("grok-4"));
+    assert.ok(models.includes("grok-3-mini"));
+    assert.equal(models.includes("grok-2-latest"), false, "grok-2-latest was retired from the catalog");
     assert.equal(models.some((id) => id.includes("big-pickle")), false);
     assert.equal(models.some((id) => id.includes("deepseek-v4-flash-free")), false);
   });

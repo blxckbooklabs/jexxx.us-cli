@@ -50,12 +50,14 @@ test("markdownToBlessed normalizes model blessed tags without scattering", () =>
   assert.doesNotMatch(out, /\x1b\[/);
 });
 
-test("renderUserMessageBox wraps content in pink border", () => {
+test("renderUserMessageBox renders the pink left-accent bar", () => {
   const out = renderUserMessageBox("hello kingdom");
   assert.match(out, /\{#ec4899-fg\}/);
   assert.match(out, /you/);
   assert.match(out, /hello kingdom/);
-  assert.match(out, /╭/);
+  // OpenCode-style clean left-accent bar (July 2026) — no rounded box corners.
+  assert.match(out, /┃/);
+  assert.doesNotMatch(out, /╭/);
 });
 
 test("markdownToBlessed survives a pathologically deep nested list without crashing", () => {

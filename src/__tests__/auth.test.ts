@@ -178,7 +178,7 @@ test("startDeviceAuth posts codeChallenge and returns a verificationUrl", async 
       const result = await startDeviceAuth();
       assert.equal(result.userCode, "ABCD1234");
       assert.equal(result.expiresIn, 300);
-      assert.equal(result.verificationUrl, `${baseUrl}/auth/cli?code=ABCD1234`);
+      assert.equal(result.verificationUrl, `${baseUrl}/auth/cli`);
       assert.equal(result.codeVerifier.length, 128);
     },
   );

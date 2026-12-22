@@ -165,7 +165,7 @@ test("connectContactBack refuses to duplicate an already-linked contact", async 
   assert.match(result.message, /Already connected/);
 });
 
-test("connectContactBack merges into an existing unlinked contact instead of duplicating", async () => {
+test("connectContactBack sends a request instead of merging (request flow, Dec 2026)", async () => {
   const blxckbook = createMockClient({
     contacts: [{ id: "c1", user_id: "user_test", name: "Luna Verde", notes: "old note", linked_ecosystem_id: null }],
   });
@@ -174,41 +174,54 @@ test("connectContactBack merges into an existing unlinked contact instead of dup
 
   const result = await connectContactBack(session, "u2", "Luna Verde");
   assert.equal(result.ok, true);
-  assert.match(result.message, /merged into your existing contact/);
+  assert.match(result.message, /Request sent to/);
 
+  // A connection is a request the other person must accept — contacts are
+  // never linked or merged by connect_contact_back itself.
   const rows = blxckbook._tables.get("contacts") ?? [];
   assert.equal(rows.length, 1, "must not create a duplicate row");
-  assert.equal(rows[0]?.linked_ecosystem_id, "u2");
-  assert.equal(rows[0]?.notes, "old note", "existing notes must survive the merge");
+  assert.equal(rows[0]?.linked_ecosystem_id, null, "contacts stay unlinked until accepted");
+  assert.equal(rows[0]?.notes, "old note", "existing notes must survive untouched");
+
+  const requests = nxt._tables.get("connection_requests") ?? [];
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.requester_user_id, "user_test");
+  assert.equal(requests[0]?.recipient_user_id, "u2");
+  assert.equal(requests[0]?.status, "pending");
 });
 
-test("connectContactBack inserts a fresh contact when no unlinked match exists", async () => {
+test("connectContactBack sends a request even when no contact exists yet", async () => {
   const blxckbook = createMockClient({ contacts: [] });
   const nxt = createMockClient({});
   const session = fakeSession(blxckbook, nxt);
 
   const result = await connectContactBack(session, "u2", "Brand New Person");
   assert.equal(result.ok, true);
-  assert.doesNotMatch(result.message, /merged into/);
+  assert.match(result.message, /Request sent to/);
 
   const rows = blxckbook._tables.get("contacts") ?? [];
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0]?.linked_ecosystem_id, "u2");
+  assert.equal(rows.length, 0, "no contact row is created by connect_contact_back");
+
+  const requests = nxt._tables.get("connection_requests") ?? [];
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.recipient_user_id, "u2");
+  assert.equal(requests[0]?.status, "pending");
 });
 
-test("connectContactBack calls restore_relationship and notifies the other user via the public-schema client", async () => {
+test("connectContactBack writes the connection request to the public-schema client", async () => {
   const blxckbook = createMockClient({ contacts: [] });
   const nxt = createMockClient({});
   const session = fakeSession(blxckbook, nxt);
 
   await connectContactBack(session, "u2", "Someone");
 
-  assert.equal(nxt._rpcCalls.length, 1);
-  assert.equal(nxt._rpcCalls[0]?.name, "restore_relationship");
-  const notifs = nxt._tables.get("contact_notifications") ?? [];
-  assert.equal(notifs.length, 1);
-  assert.equal(notifs[0]?.recipient_user_id, "u2");
-  assert.equal(notifs[0]?.actor_user_id, "user_test");
+  // connection_requests lives in the public (nxt) schema, same as
+  // contact_notifications / relationship_tiers — never in api (blxckbook).
+  assert.equal((blxckbook._tables.get("connection_requests") ?? []).length, 0);
+  const requests = nxt._tables.get("connection_requests") ?? [];
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.requester_user_id, "user_test");
+  assert.equal(nxt._rpcCalls.length, 0, "no restore_relationship RPC until accepted");
 });
 
 test("getRelationshipTier reports not-found for an unknown contact name", async () => {
