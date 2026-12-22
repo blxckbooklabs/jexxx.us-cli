@@ -337,6 +337,8 @@ interface TokenResponse {
   fullName?: string;
   username?: string | null;
   imageUrl?: string | null;
+  /** Present when the server rotates refresh tokens (secure.jexxx.us Dec 2026+). */
+  refreshToken?: string;
 }
 
 interface AuthProfileFields {
@@ -578,6 +580,14 @@ export async function refreshAccessTokenViaServer(
       ? data.expiresAt
       : new Date(Date.now() + 60_000).toISOString();
 
+  // The server rotates the refresh token on every successful refresh —
+  // persist the replacement (fall back to the presented token for older
+  // servers that don't rotate yet).
+  const nextRefreshToken =
+    typeof data.refreshToken === "string" && data.refreshToken.length > 0
+      ? data.refreshToken
+      : refreshToken;
+
   return credentialsFromAuthResponse(
     {
       userId: data.userId,
@@ -586,7 +596,7 @@ export async function refreshAccessTokenViaServer(
       username: data.username,
       imageUrl: data.imageUrl,
       accessToken: data.accessToken,
-      refreshToken,
+      refreshToken: nextRefreshToken,
       expiresAt: validExpiresAt,
     },
     existing,
