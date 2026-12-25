@@ -18,12 +18,11 @@ function shouldProxyViaApi(session: { mode?: string }): boolean {
 export const listNotificationsTool: BlxckchatTool = {
   name: "list_notifications",
   description:
-    "List the signed-in user's contact-connection notifications (someone added them on JEXXXUS) " +
-    "and pending event invites. Read-only. Requires /auth login. Each contact notification is " +
-    "pre-checked against the user's own contacts and marked already-connected or not — a " +
-    "notification stays in this list even after connecting back (nothing marks it resolved), so " +
-    "always check this flag before offering to connect_contact_back. If alreadyConnected is true, " +
-    "just say so — do not ask 'want me to connect back?' for something already done.",
+    "List the signed-in user's contact-connection notifications (someone added them on JEXXXUS), " +
+    "pending event invites, and pending collaborative journal invites. Read-only. Requires /auth login. " +
+    "Each contact notification is pre-checked against the user's own contacts and marked already-connected " +
+    "or not — always check this flag before offering to connect_contact_back. For pending journal " +
+    "collaboration invites, use manage_journal_collaboration(action='accept'|'decline', inviteId).",
   parameters: { type: "object", properties: {} },
   requiresConfirmation: false,
   async execute(): Promise<string> {
@@ -33,9 +32,14 @@ export const listNotificationsTool: BlxckchatTool = {
       return executeToolViaApi(resolved.session, "list_notifications", {}, false);
     }
 
-    const { contactNotifications, pendingInvites } = await listNotifications(resolved.session);
+    const { contactNotifications, pendingInvites, pendingJournalInvites } =
+      await listNotifications(resolved.session);
 
-    if (contactNotifications.length === 0 && pendingInvites.length === 0) {
+    if (
+      contactNotifications.length === 0 &&
+      pendingInvites.length === 0 &&
+      pendingJournalInvites.length === 0
+    ) {
       return "No notifications or pending invites.";
     }
 
@@ -58,6 +62,14 @@ export const listNotificationsTool: BlxckchatTool = {
       for (const inv of pendingInvites) {
         lines.push(
           `  • "${inv.title}" from ${inv.organizer_name} on ${inv.event_date}${inv.location ? ` at ${inv.location}` : ""} (invite id: ${inv.id})`,
+        );
+      }
+    }
+    if (pendingJournalInvites.length > 0) {
+      lines.push("Pending collaborative journal invites:");
+      for (const jinv of pendingJournalInvites) {
+        lines.push(
+          `  • "${jinv.journal_title}" from ${jinv.owner_name} (invite id: ${jinv.id}, journal id: ${jinv.journal_id}) — accept via manage_journal_collaboration`,
         );
       }
     }

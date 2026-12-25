@@ -26,6 +26,7 @@ export interface BlxckbookContact {
 
 export interface BlxckbookJournalEntry {
   id: string;
+  ownerUserId?: string;
   title: string;
   content: string;
   date: string;
@@ -154,6 +155,7 @@ export async function fetchBlxckbookExport(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (j: any) => ({
       id: j.id,
+      ownerUserId: j.user_id,
       title: j.title || "Untitled",
       content: j.content || "",
       date: new Date(j.created_at).toLocaleDateString("en-US", {

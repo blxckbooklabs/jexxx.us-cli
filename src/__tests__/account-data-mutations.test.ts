@@ -8,6 +8,7 @@ import {
   addJournalEntry,
   updateJournalEntry,
   deleteJournalEntry,
+  manageJournalCollaboration,
   managePlaylist,
   addContactEvent,
   updateContactEvent,
@@ -59,6 +60,15 @@ function createMockVaultClient(initialTables: Record<string, Record<string, unkn
         mode = "insert";
         insertPayload = payload;
         calls.push({ table, op: "insert", payload });
+        return chain;
+      },
+      upsert(payload: Record<string, unknown> | Record<string, unknown>[]) {
+        mode = "insert";
+        insertPayload = payload;
+        calls.push({ table, op: "upsert", payload });
+        return chain;
+      },
+      order() {
         return chain;
       },
       delete() {
@@ -247,6 +257,51 @@ test("updateJournalEntry matches by fuzzy title and applies field updates", asyn
   assert.equal(result.ok, true);
   const row = client._tables.get("journal_entries")?.[0];
   assert.equal(row?.content, "new content");
+});
+
+test("updateJournalEntry appendContent appends without overwriting", async () => {
+  const client = createMockVaultClient({
+    journal_entries: [{ id: "j1", user_id: "user_test", title: "Trip Notes", content: "Day 1" }],
+  });
+  const session = fakeSession({ blxckbook: client });
+
+  const result = await updateJournalEntry(session, "Trip Notes", { appendContent: "Day 2" });
+  assert.equal(result.ok, true);
+  const row = client._tables.get("journal_entries")?.[0];
+  assert.equal(row?.content, "Day 1\n\nDay 2");
+});
+
+test("manageJournalCollaboration invite/accept/list/remove works across schemas", async () => {
+  const blxckbook = createMockVaultClient({
+    journal_entries: [{ id: "j1", user_id: "user_test", title: "Shared Reflections", content: "Start" }],
+    contacts: [{ id: "c1", user_id: "user_test", name: "Justine", photo: "", linked_ecosystem_id: "user_peer" }],
+  });
+  const nxt = createMockVaultClient({
+    journal_collaborators: [],
+    contact_notifications: [],
+  });
+  const session = fakeSession({ blxckbook, nxt });
+
+  const invited = await manageJournalCollaboration(session, {
+    action: "invite",
+    entryIdOrTitle: "Shared Reflections",
+    contactName: "Justine",
+  });
+  assert.equal(invited.ok, true);
+  assert.equal(nxt._tables.get("journal_collaborators")?.length, 1);
+  assert.equal(nxt._tables.get("contact_notifications")?.length, 1);
+
+  const listed = await manageJournalCollaboration(session, { action: "list" });
+  assert.equal(listed.ok, true);
+  assert.match(listed.message, /Shared Reflections/);
+
+  const removed = await manageJournalCollaboration(session, {
+    action: "remove",
+    entryIdOrTitle: "Shared Reflections",
+    contactName: "Justine",
+  });
+  assert.equal(removed.ok, true);
+  assert.equal(nxt._tables.get("journal_collaborators")?.length, 0);
 });
 
 test("deleteJournalEntry removes the entry and its contact links", async () => {

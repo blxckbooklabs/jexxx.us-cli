@@ -102,11 +102,17 @@ Owned by the JEXXXUS platform / tooling team.
   Query catalog: Obsidian `Account-Data-Query-Catalog.md`. Tests: `account-routing.test.ts`,
   `account-data.test.ts`, `super-admin.test.ts`.
 - **BLXCKCHAT vault writes (July 2026) — full CRUD:** `update_contact`/`delete_contact`,
-  `add_journal_entry`/`update_journal_entry`/`delete_journal_entry`, `manage_contact_event`
+  `add_journal_entry`/`update_journal_entry`/`delete_journal_entry`/`manage_journal_collaboration`, `manage_contact_event`
   (create/update/delete), `manage_playlist` (`tools/vault-write-tools.ts`) call into
   `account-data/mutations.ts`, which reuses `resolveVaultClient()`/`resolveTvClient()` from
   `session.ts` with **no `asUserId` parameter ever** — unlike `account_query`, these tools have no
-  super-admin write-on-behalf-of-another-user path by design. RLS on `api.contacts`/
+  super-admin write-on-behalf-of-another-user path by design. `add_journal_entry` and
+  `update_journal_entry` distinguish private contact association (`linkedContactNames` →
+  `api.journal_contact_links`) from shared edit collaboration (`collaboratorContactNames` →
+  `public.journal_collaborators` + `public.contact_notifications` `journal_collab_invite`), and
+  `update_journal_entry` supports `appendContent` as well as collaborative edits by accepted
+  collaborators. `manage_journal_collaboration` handles `invite`/`accept`/`decline`/`remove`/`list`,
+  and `list_notifications` surfaces pending journal collaboration invites. RLS on `api.contacts`/
   `api.journal_entries`/`public.vessels`/`public.contact_events`/`public.playlists`/
   `public.playlist_items` already permits full CRUD for the row owner (verified against
   `supabase/supabase/migrations/20260708223504_remote_schema.sql`) — no new RLS policies or Realtime

@@ -50,6 +50,7 @@ import {
   addJournalEntry,
   updateJournalEntry,
   deleteJournalEntry,
+  manageJournalCollaboration,
   addContactEvent,
   updateContactEvent,
   deleteContactEvent,
@@ -420,9 +421,11 @@ export const deleteContactTool: BlxckchatTool = {
 export const addJournalEntryTool: BlxckchatTool = {
   name: "add_journal_entry",
   description:
-    "Create a new BLXCKBOOK journal entry for the signed-in user, optionally linked to existing " +
-    "contacts by name. Shows up live in the dashboard. Journal entries are BLXCKBOOK-only (NXT " +
-    "has no journal concept). Requires /auth login.",
+    "Create a new BLXCKBOOK journal entry for the signed-in user. Supports BOTH private " +
+    "contact association (`linkedContactNames` — private to your vault, contact cannot see it) " +
+    "AND collaborative note sharing (`collaboratorContactNames` — invites on-platform connections " +
+    "for shared read & edit access once they accept via BLXCKBOOK/NXT notifications). Shows up " +
+    "live in the dashboard. Journal entries are BLXCKBOOK-only. Requires /auth login.",
   parameters: {
     type: "object",
     properties: {
@@ -432,7 +435,14 @@ export const addJournalEntryTool: BlxckchatTool = {
       linkedContactNames: {
         type: "array",
         items: { type: "string" },
-        description: "Optional contact names to link this entry to (fuzzy-matched)",
+        description:
+          "Optional contact names to PRIVATELY associate with this entry in your vault (fuzzy-matched; contact cannot see the entry)",
+      },
+      collaboratorContactNames: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Optional on-platform connection names to INVITE TO COLLABORATE on this entry (fuzzy-matched; grants shared read & edit access once they accept)",
       },
     },
     required: ["title", "content"],
@@ -449,10 +459,17 @@ export const addJournalEntryTool: BlxckchatTool = {
       return executeToolViaApi(resolved.session, "add_journal_entry", args, true);
     }
 
-    const options: { tags?: string[]; linkedContactNames?: string[] } = {};
+    const options: {
+      tags?: string[];
+      linkedContactNames?: string[];
+      collaboratorContactNames?: string[];
+    } = {};
     if (Array.isArray(args.tags)) options.tags = args.tags as string[];
     if (Array.isArray(args.linkedContactNames)) {
       options.linkedContactNames = args.linkedContactNames as string[];
+    }
+    if (Array.isArray(args.collaboratorContactNames)) {
+      options.collaboratorContactNames = args.collaboratorContactNames as string[];
     }
 
     const result = await addJournalEntry(resolved.session, title, content, options);
@@ -463,19 +480,30 @@ export const addJournalEntryTool: BlxckchatTool = {
 export const updateJournalEntryTool: BlxckchatTool = {
   name: "update_journal_entry",
   description:
-    "Update an existing BLXCKBOOK journal entry's title, content, or tags — matched by id (if " +
-    "known from account_query) or by fuzzy title match. Requires /auth login.",
+    "Update an existing BLXCKBOOK journal entry (owned or accepted collaborative) — matched by id " +
+    "(from account_query) or fuzzy title. Supports replacing `content` OR appending via " +
+    "`appendContent`, updating private `linkedContactNames`, or inviting additional on-platform " +
+    "`collaboratorContactNames` (owner only). Requires /auth login.",
   parameters: {
     type: "object",
     properties: {
       entryIdOrTitle: { type: "string", description: "Journal entry id or title to match" },
       title: { type: "string", description: "New title (omit to leave unchanged)" },
-      content: { type: "string", description: "New content (omit to leave unchanged)" },
+      content: { type: "string", description: "Full replacement content (omit to leave unchanged)" },
+      appendContent: {
+        type: "string",
+        description: "Text to append to the end of the existing journal entry without overwriting it",
+      },
       tags: { type: "array", items: { type: "string" }, description: "New tags (omit to leave unchanged)" },
       linkedContactNames: {
         type: "array",
         items: { type: "string" },
-        description: "Optional replacement list of linked contact names (fuzzy-matched)",
+        description: "Optional replacement list of privately associated contact names (fuzzy-matched)",
+      },
+      collaboratorContactNames: {
+        type: "array",
+        items: { type: "string" },
+        description: "Optional on-platform connection names to invite to collaborate (owner only)",
       },
     },
     required: ["entryIdOrTitle"],
@@ -494,19 +522,89 @@ export const updateJournalEntryTool: BlxckchatTool = {
     const updates: {
       title?: string;
       content?: string;
+      appendContent?: string;
       tags?: string[];
       linkedContactNames?: string[];
+      collaboratorContactNames?: string[];
     } = {};
     if (typeof args.title === "string") updates.title = args.title;
     if (typeof args.content === "string") updates.content = args.content;
+    if (typeof args.appendContent === "string") updates.appendContent = args.appendContent;
     if (Array.isArray(args.tags)) updates.tags = args.tags as string[];
     if (Array.isArray(args.linkedContactNames)) {
       updates.linkedContactNames = args.linkedContactNames.filter(
         (x): x is string => typeof x === "string",
       );
     }
+    if (Array.isArray(args.collaboratorContactNames)) {
+      updates.collaboratorContactNames = args.collaboratorContactNames.filter(
+        (x): x is string => typeof x === "string",
+      );
+    }
 
     const result = await updateJournalEntry(resolved.session, entryIdOrTitle, updates);
+    return result.message;
+  },
+};
+
+export const manageJournalCollaborationTool: BlxckchatTool = {
+  name: "manage_journal_collaboration",
+  description:
+    "Manage collaborative note sharing on BLXCKBOOK journal entries (distinct from private " +
+    "contact association). Actions: " +
+    "`invite` — invite an on-platform connection (contactName) to co-edit a journal entry (entryIdOrTitle); " +
+    "`accept` / `decline` — respond to an incoming journal collaboration invite; " +
+    "`remove` — revoke a collaborator (as owner) or leave a shared note (as collaborator); " +
+    "`list` — list collaborators & pending invites (optionally filtered by entryIdOrTitle). " +
+    "Requires /auth login.",
+  parameters: {
+    type: "object",
+    properties: {
+      action: {
+        type: "string",
+        enum: ["invite", "accept", "decline", "remove", "list"],
+        description: "Collaboration action to perform",
+      },
+      entryIdOrTitle: {
+        type: "string",
+        description: "Journal entry id or fuzzy title (required for invite; optional filter for list/accept/decline/remove)",
+      },
+      contactName: {
+        type: "string",
+        description: "On-platform connection name (required for invite; optional for accept/decline/remove)",
+      },
+      inviteId: {
+        type: "string",
+        description: "Optional collaboration invite id (from list_notifications or action=list)",
+      },
+    },
+    required: ["action"],
+  },
+  requiresConfirmation: true,
+  async execute(args: Record<string, unknown>): Promise<string> {
+    const actionRaw = String(args.action ?? "").trim().toLowerCase();
+    if (!["invite", "accept", "decline", "remove", "list"].includes(actionRaw)) {
+      return `Error: unknown action "${actionRaw}". Use invite, accept, decline, remove, or list.`;
+    }
+    const action = actionRaw as "invite" | "accept" | "decline" | "remove" | "list";
+
+    const resolved = await resolveAuthenticatedAccountSession();
+    if (!resolved.ok) return `Error: ${resolved.message}`;
+    if (shouldProxyWriteViaApi(resolved.session)) {
+      return executeToolViaApi(resolved.session, "manage_journal_collaboration", args, true);
+    }
+
+    const payload: {
+      action: "invite" | "accept" | "decline" | "remove" | "list";
+      entryIdOrTitle?: string;
+      contactName?: string;
+      inviteId?: string;
+    } = { action };
+    if (typeof args.entryIdOrTitle === "string") payload.entryIdOrTitle = args.entryIdOrTitle;
+    if (typeof args.contactName === "string") payload.contactName = args.contactName;
+    if (typeof args.inviteId === "string") payload.inviteId = args.inviteId;
+
+    const result = await manageJournalCollaboration(resolved.session, payload);
     return result.message;
   },
 };

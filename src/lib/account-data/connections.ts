@@ -50,9 +50,20 @@ export interface EventInviteRow {
   status: string;
 }
 
+export interface JournalCollabInviteRow {
+  id: string;
+  journal_id: string;
+  owner_user_id: string;
+  owner_name: string;
+  journal_title: string;
+  status: string;
+  created_at: string;
+}
+
 export interface NotificationSummary {
   contactNotifications: ContactNotificationRow[];
   pendingInvites: EventInviteRow[];
+  pendingJournalInvites: JournalCollabInviteRow[];
 }
 
 /**
@@ -84,6 +95,14 @@ export async function listNotifications(
     .order("created_at", { ascending: false })
     .limit(20);
 
+  const { data: journalInvites } = await publicSchema.client
+    .from("journal_collaborators")
+    .select("id, journal_id, owner_user_id, owner_name, journal_title, status, created_at")
+    .eq("collaborator_user_id", publicSchema.effectiveUserId)
+    .eq("status", "pending")
+    .order("created_at", { ascending: false })
+    .limit(20);
+
   const rawNotifs = (notifs ?? []) as Omit<ContactNotificationRow, "alreadyConnected">[];
   let linkedIds = new Set<string>();
   if (rawNotifs.length > 0) {
@@ -104,6 +123,7 @@ export async function listNotifications(
       alreadyConnected: linkedIds.has(n.actor_user_id),
     })),
     pendingInvites: (invites ?? []) as EventInviteRow[],
+    pendingJournalInvites: (journalInvites ?? []) as JournalCollabInviteRow[],
   };
 }
 
