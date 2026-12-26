@@ -159,12 +159,12 @@ export const markNotificationsReadTool: BlxckchatTool = {
       },
     },
   },
-  requiresConfirmation: false,
+  requiresConfirmation: true,
   async execute(args: Record<string, unknown>): Promise<string> {
     const resolved = await resolveAuthenticatedAccountSession();
     if (!resolved.ok) return `Error: ${resolved.message}`;
     if (shouldProxyViaApi(resolved.session)) {
-      return executeToolViaApi(resolved.session, "mark_notifications_read", args, false);
+      return executeToolViaApi(resolved.session, "mark_notifications_read", args, true);
     }
     const ids = Array.isArray(args.notificationIds)
       ? args.notificationIds.filter((x): x is string => typeof x === "string")

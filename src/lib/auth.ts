@@ -97,6 +97,15 @@ export function getCredentialsPath(): string {
 export function ensureCredsDir(): void {
   if (!fs.existsSync(CREDS_DIR)) {
     fs.mkdirSync(CREDS_DIR, { mode: 0o700, recursive: true });
+  } else {
+    try {
+      const st = fs.statSync(CREDS_DIR);
+      if ((st.mode & 0o777) !== 0o700) {
+        fs.chmodSync(CREDS_DIR, 0o700);
+      }
+    } catch {
+      // Best-effort
+    }
   }
 }
 
@@ -170,7 +179,17 @@ export function saveCredentials(creds: Credentials): void {
     null,
     2,
   );
-  fs.writeFileSync(CREDS_PATH, content, { mode: 0o600 });
+  const tmpPath = path.join(
+    CREDS_DIR,
+    `.credentials.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`,
+  );
+  fs.writeFileSync(tmpPath, content, { mode: 0o600, flag: "wx" });
+  try {
+    fs.chmodSync(tmpPath, 0o600);
+  } catch {
+    // Best-effort
+  }
+  fs.renameSync(tmpPath, CREDS_PATH);
   try {
     fs.chmodSync(CREDS_PATH, 0o600);
   } catch {
@@ -252,9 +271,12 @@ export function getTokenExpiryMinutes(creds: Credentials): number {
   return (expiresAt.getTime() - now.getTime()) / 60000;
 }
 
+let inflightTokenRefresh: Promise<Credentials> | null = null;
+
 /**
  * Ensure token is valid — refreshes via secure.jexxx.us when expired or
  * expiring within 5 minutes (Clerk session JWTs are often ~60s TTL).
+ * Deduplicates concurrent refreshes to avoid racing on rotating refresh tokens.
  */
 export async function ensureValidToken(
   refreshFn?: (refreshToken: string) => Promise<Credentials>,
@@ -273,9 +295,17 @@ export async function ensureValidToken(
 
   if ((expired || expiringSoon) && refreshFn) {
     try {
-      const newCreds = await refreshFn(creds.refreshToken);
-      saveCredentials(newCreds);
-      return newCreds;
+      if (!inflightTokenRefresh) {
+        inflightTokenRefresh = refreshFn(creds.refreshToken)
+          .then((newCreds) => {
+            saveCredentials(newCreds);
+            return newCreds;
+          })
+          .finally(() => {
+            inflightTokenRefresh = null;
+          });
+      }
+      return await inflightTokenRefresh;
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       if (expired) {

@@ -1006,7 +1006,7 @@ export const generateCallSummaryTool: BlxckchatTool = {
     if (!resolved.ok) return `Error: ${resolved.message}`;
 
     if (shouldProxyWriteViaApi(resolved.session)) {
-      return executeToolViaApi(resolved.session, "generate_call_summary", args);
+      return executeToolViaApi(resolved.session, "generate_call_summary", args, true);
     }
 
     const opts: Parameters<typeof generateCallSummary>[1] = {

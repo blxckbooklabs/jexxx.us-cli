@@ -320,8 +320,12 @@ export function validateProviderBaseUrl(rawUrl: string): string {
   } catch {
     throw new Error(`Invalid provider base URL: ${rawUrl}`);
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error(`Provider base URL must use http:// or https:// (got ${parsed.protocol})`);
+  const host = parsed.hostname.toLowerCase();
+  const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1";
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
+    throw new Error(
+      `Provider base URL must use https:// (or http://localhost for local inference; got ${parsed.protocol}//${parsed.host})`,
+    );
   }
   if (parsed.username || parsed.password) {
     throw new Error("Provider base URL must not embed credentials.");

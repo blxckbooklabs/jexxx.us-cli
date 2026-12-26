@@ -15,6 +15,30 @@ export type OperatorEnv = {
   supabaseKey: string;
 };
 
+function validateSupabaseUrl(raw: string): string {
+  const url = new URL(raw);
+  if (url.username || url.password) {
+    throw new Error("SUPABASE_URL must not contain embedded credentials.");
+  }
+  const host = url.hostname.toLowerCase();
+  const isLocal = host === "localhost" || host === "127.0.0.1";
+  const isAllowed =
+    isLocal ||
+    host.endsWith(".supabase.co") ||
+    host.endsWith(".supabase.in") ||
+    host === "jexxx.us" ||
+    host.endsWith(".jexxx.us");
+  if (!isAllowed) {
+    throw new Error(
+      `SUPABASE_URL must point to *.supabase.co, *.jexxx.us, or localhost (got ${host}).`,
+    );
+  }
+  if (url.protocol !== "https:" && !isLocal) {
+    throw new Error(`SUPABASE_URL must use https:// (got ${url.protocol}//${url.host}).`);
+  }
+  return url.origin;
+}
+
 export function loadOperatorEnv(envPath = resolve(__dirname, '../../.env')): OperatorEnv | null {
   dotenv.config({ path: envPath, quiet: true });
 
@@ -25,7 +49,7 @@ export function loadOperatorEnv(envPath = resolve(__dirname, '../../.env')): Ope
     return null;
   }
 
-  return { supabaseUrl, supabaseKey };
+  return { supabaseUrl: validateSupabaseUrl(supabaseUrl), supabaseKey };
 }
 
 export type UserEnv = {
@@ -69,7 +93,7 @@ export function loadUserEnv(envPath = resolve(__dirname, '../../.env')): UserEnv
   );
 
   if (supabaseUrl && supabaseAnonKey) {
-    return { supabaseUrl, supabaseAnonKey, fromDefaults: false };
+    return { supabaseUrl: validateSupabaseUrl(supabaseUrl), supabaseAnonKey, fromDefaults: false };
   }
 
   if (!mamabaseDefaultsDisabled()) {

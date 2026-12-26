@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { AuthenticatedAccountSession } from "./session.js";
+import { validateJexxxusServiceUrl } from "./jexxxus-api-client.js";
 import { resolveTvClient, resolveVaultClient } from "./session.js";
 import type { DashboardTarget } from "../supabase.js";
 import { fuzzyMatchContact, normalizeName } from "./account-query.js";
@@ -1824,8 +1825,9 @@ export async function generateCallSummary(
     return "Error: Clerk access token unavailable. Run `jexxxus auth login` or sign in to BLXCKCHAT.";
   }
 
-  const endpoint =
+  const rawEndpoint =
     process.env.BLXCKCHAT_CALL_SUMMARY_URL?.trim() || DEFAULT_CALL_SUMMARY_URL;
+  const endpoint = validateJexxxusServiceUrl(rawEndpoint, "BLXCKCHAT_CALL_SUMMARY_URL");
 
   const results: string[] = [];
   for (const row of targets as Array<Record<string, unknown>>) {
@@ -1853,6 +1855,7 @@ export async function generateCallSummary(
     try {
       const res = await fetch(endpoint, {
         method: "POST",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,

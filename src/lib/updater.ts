@@ -103,11 +103,15 @@ export interface PendingUpdateRecord {
   detectedAt: number;
 }
 
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
 export function recordPendingUpdate(version: string): void {
+  const clean = version.trim();
+  if (!SEMVER_RE.test(clean)) return;
   try {
-    fs.mkdirSync(CACHE_DIR, { recursive: true });
-    const record: PendingUpdateRecord = { version: version.trim(), detectedAt: Date.now() };
-    fs.writeFileSync(PENDING_UPDATE_FILE, JSON.stringify(record, null, 2), "utf8");
+    fs.mkdirSync(CACHE_DIR, { mode: 0o700, recursive: true });
+    const record: PendingUpdateRecord = { version: clean, detectedAt: Date.now() };
+    fs.writeFileSync(PENDING_UPDATE_FILE, JSON.stringify(record, null, 2), { mode: 0o600 });
   } catch {
     // non-fatal
   }
@@ -117,8 +121,11 @@ export function getPendingUpdate(): PendingUpdateRecord | null {
   try {
     if (!fs.existsSync(PENDING_UPDATE_FILE)) return null;
     const parsed = JSON.parse(fs.readFileSync(PENDING_UPDATE_FILE, "utf8")) as PendingUpdateRecord;
-    if (!parsed?.version) return null;
-    return parsed;
+    if (!parsed?.version || typeof parsed.version !== "string" || !SEMVER_RE.test(parsed.version.trim())) {
+      clearPendingUpdate();
+      return null;
+    }
+    return { version: parsed.version.trim(), detectedAt: Number(parsed.detectedAt) || 0 };
   } catch {
     return null;
   }
@@ -321,11 +328,15 @@ export async function runSelfUpdate(options?: {
       }
     }
   } else {
-    const res = spawnSync("npm", ["install", "-g", `${NPM_PACKAGE}@latest`], {
+    const pinnedTarget =
+      info.latestVersion && SEMVER_RE.test(info.latestVersion)
+        ? `${NPM_PACKAGE}@${info.latestVersion}`
+        : `${NPM_PACKAGE}@latest`;
+    const res = spawnSync("npm", ["install", "-g", pinnedTarget], {
       stdio: "inherit",
     });
     if (res.status !== 0) {
-      throw new Error(`Global update failed. Try manually: npm install -g ${NPM_PACKAGE}@latest`);
+      throw new Error(`Global update failed. Try manually: npm install -g ${pinnedTarget}`);
     }
   }
 

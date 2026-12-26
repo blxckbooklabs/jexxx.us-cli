@@ -5,6 +5,7 @@ import {
   normalizeProviderId,
   resolveBaseUrl,
   resolveEnvApiKey,
+  validateProviderBaseUrl,
   type ProviderAdapter,
 } from "./catalog.js";
 import type { ProviderConfig } from "./types.js";
@@ -20,12 +21,15 @@ export function resolveStoredProvider(stored: StoredProviderConfig): ResolvedPro
 
   if (!entry) {
     const adapter = inferLegacyAdapter(catalogId);
+    const baseUrl = stored.baseUrl?.trim()
+      ? validateProviderBaseUrl(stored.baseUrl.trim())
+      : undefined;
     return {
       catalogId,
       provider: catalogId,
       adapter,
       apiKey: stored.apiKey,
-      baseUrl: stored.baseUrl,
+      baseUrl,
       model: stored.model,
     };
   }
