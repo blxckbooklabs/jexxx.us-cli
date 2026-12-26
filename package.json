@@ -60,7 +60,7 @@
     "blessed": "^0.1.81",
     "chalk": "^4.1.2",
     "commander": "^15.0.0",
-    "csv-parse": "^6.2.1",
+    "csv-parse": "^7.0.2",
     "dotenv": "^17.4.2",
     "figlet": "^1.11.0",
     "gradient-string": "^3.0.0",
