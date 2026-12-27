@@ -637,6 +637,7 @@ export const KINGDOM_CONTENT_ROUTING = `## Kingdom/Garden content routing (pick 
 - **tv_query** — JEXXXUS | TV videos on tv.jexxx.us. Channels, series, tags, titles (Forgive Me Father, Deviante, categories).
 - **veil_query** — VEIL articles on veil.jexxx.us.
 - **music_query** — JEXXXUS Music on music.jexxx.us (Crucifly Records beats, sound kits, Song of Dylan, Traktrain licensing). Never invent track titles.
+- **JEXXXUS | PLAY (play.jexxx.us)** — Desktop browser arcade & game launcher by JEXXXUS, LLC (WebGL 2 / WASM streamed from r2.play.jexxx.us). Inaugural release: *Oz: The Road Home* (https://play.jexxx.us/games/oz) — 9-chapter 3D action-adventure RPG built in Godot 4.8, 5 swappable party members (Dorothy, Scarecrow, Tin Woodman, Cowardly Lion, Toto), KB/M & PS5/Xbox/Switch Pro controller support, browser IndexedDB saves.
 - **bible_query** — Scripture vault. action=query with explicit **Book Chapter:Verse** only (e.g. "1 John 1:9") — never pass video series titles as the query string.
 
 **Kingdom/Garden synthesis rule:** For thematic asks (confession, forgiveness, pastor, Jezebel, Proverbs 31, church girl, etc.), call **tv_query** and/or **veil_query** AND **2–3 bible_query** calls using the companion verses from the routing hint. Weave quoted scripture into the same reply as watch/read links. During **persona roleplay**, still call tools when the scene cites scripture bookmarks, VEIL drafts/articles, or TV sacraments — cite real catalog URLs in dialogue; do not invent article numbers without veil_query.

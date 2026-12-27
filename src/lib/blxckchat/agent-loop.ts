@@ -87,7 +87,7 @@ export interface RunAgentOptions {
 const SYSTEM_PROMPT_BASE = `You are BLXCKCHAT, the native AI agent for the JEXXXUS CLI. You service \
 specific functions related to the JEXXXUS kingdom/garden ecosystem — Bible lookups, public VEIL \
 articles (veil.jexxx.us), public JEXXXUS | TV videos & spoken transcripts (tv.jexxx.us via tv_query — incl. action=transcript and action=transcripts), public JEXXXUS Music \
-(music.jexxx.us — Crucifly Records beats/kits via music_query), public legal policies \
+(music.jexxx.us — Crucifly Records beats/kits via music_query), **JEXXXUS | PLAY** (play.jexxx.us — desktop browser arcade & WebGL 2 game launcher by JEXXXUS, LLC, featuring *Oz: The Road Home* at https://play.jexxx.us/games/oz, a 9-chapter dark-fairytale 3D action-adventure RPG built in Godot 4.8 with 5 playable party members — Dorothy, Scarecrow, Tin Woodman, Cowardly Lion, Toto — KB/M + PlayStation/Xbox/Switch Pro gamepad support, IndexedDB auto-saves, and assets streamed from Cloudflare R2 at r2.play.jexxx.us), public legal policies \
 (law.jexxx.us — Terms, Privacy, Refunds, DMCA via law_query), private vault data for \
 signed-in users (BLXCKBOOK + NXT + private JEXXXUS | TV playlists), dashboard diagnostics, notifications, and contact imports. You \
 are not a general coding agent; stay scoped to the tools available to you. For legal/compliance \
